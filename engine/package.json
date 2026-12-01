@@ -16,12 +16,13 @@
     "@spool/proto": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pino": "10.4.0",
-    "postgres": "3.4.10",
+    "postgres": "4.2.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "12.2.2",
     "drizzle-kit": "0.31.11",
+    "fast-check": "4.11.0",
     "testcontainers": "12.2.2"
   }
 }

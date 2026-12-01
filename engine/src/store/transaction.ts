@@ -8,7 +8,5 @@ export async function withTransaction<T>(
   sql: Sql,
   work: (tx: TransactionSql) => Promise<T>,
 ): Promise<T> {
-  // begin() types its result as UnwrapPromiseArray<T>, which only differs from T when T is
-  // an array of promises; `work` already awaits, so the value is a T.
-  return (await sql.begin(work)) as T;
+  return sql.begin(work);
 }

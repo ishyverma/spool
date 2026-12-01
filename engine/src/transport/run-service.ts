@@ -1,29 +1,47 @@
 import { toJson } from "@bufbuild/protobuf";
-import { ValueSchema } from "@bufbuild/protobuf/wkt";
+import { ValueSchema, type Value } from "@bufbuild/protobuf/wkt";
 import type { ConnectRouter } from "@connectrpc/connect";
 import { RunService, type TriggerRunRequest } from "@spool/proto/spool/v1/runs_pb";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import { InvalidArgumentError } from "../domain/errors.js";
-import type { JsonValue } from "../domain/json.js";
+import { isStorableText, jsonProblem, type JsonValue } from "../domain/json.js";
 import { triggerRun, type TriggerRunCommand } from "../services/trigger-run.js";
 
 export const MAX_INPUT_BYTES = 256 * 1024;
 
-const name = z.string().min(1).max(128);
+const text = (maxLength: number) =>
+  z
+    .string()
+    .min(1)
+    .max(maxLength)
+    .refine(isStorableText, "must not contain NUL or unpaired surrogates");
+
+const name = text(128);
 
 const triggerRunSchema = z.object({
   tenantId: name,
   workflow: name,
   queue: name.default("default"),
-  idempotencyKey: z.string().min(1).max(255).optional(),
-  input: z
-    .custom<JsonValue>((value) => value !== undefined, "is required")
-    .refine(
-      (value) => Buffer.byteLength(JSON.stringify(value)) <= MAX_INPUT_BYTES,
-      `must be at most ${String(MAX_INPUT_BYTES)} bytes as JSON`,
-    ),
+  idempotencyKey: text(255).optional(),
+  input: z.custom<JsonValue>().superRefine((value, context) => {
+    const problem = jsonProblem(value, MAX_INPUT_BYTES);
+    if (problem !== undefined) context.addIssue({ code: "custom", message: problem });
+  }),
 });
+
+/**
+ * Converts the protobuf Value to plain JSON. Binary clients can send what JSON cannot
+ * express (NaN, Infinity, a Value with no kind set), which the conversion rejects by throwing.
+ */
+function inputAsJson(input: Value | undefined): JsonValue | undefined {
+  if (input === undefined) return undefined;
+  try {
+    return toJson(ValueSchema, input);
+  } catch {
+    throw new InvalidArgumentError("input is not a valid JSON value");
+  }
+}
 
 function parseTriggerRun(request: TriggerRunRequest): TriggerRunCommand {
   const parsed = triggerRunSchema.safeParse({
@@ -31,7 +49,7 @@ function parseTriggerRun(request: TriggerRunRequest): TriggerRunCommand {
     workflow: request.workflow,
     queue: request.queue,
     idempotencyKey: request.idempotencyKey,
-    input: request.input === undefined ? undefined : toJson(ValueSchema, request.input),
+    input: inputAsJson(request.input),
   });
   if (!parsed.success) {
     // Field names and rule messages only: never echo the rejected values.
