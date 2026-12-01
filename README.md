@@ -14,18 +14,18 @@ make up      # Postgres 18 on 127.0.0.1:5432
 make dev     # engine on http://127.0.0.1:7070; keeps running until Ctrl+C
 ```
 
-`make dev` uses a development-only API key unless you set your own (at least 32 characters):
+`make dev` uses the development-only key `dev-only-key-not-for-production-use`. To use your own (at least 32 characters), keep it in a file outside the repository so every terminal can read it:
 
 ```sh
-export SPOOL_API_KEY=$(openssl rand -hex 32)
-make dev
+openssl rand -hex 32 > ~/.spool-api-key && chmod 600 ~/.spool-api-key
+SPOOL_API_KEY=$(cat ~/.spool-api-key) make dev
 ```
 
-In a second terminal, trigger a run with the same key. One port serves HTTP/1.1 JSON (curl, `fetch`, webhook senders), HTTP/2, gRPC and gRPC-Web:
+In a second terminal, trigger a run. One port serves HTTP/1.1 JSON (curl, `fetch`, webhook senders), HTTP/2, gRPC and gRPC-Web:
 
 ```sh
 curl -H 'content-type: application/json' \
-  -H "authorization: Bearer ${SPOOL_API_KEY:-dev-only-key-not-for-production-use}" \
+  -H "authorization: Bearer $(cat ~/.spool-api-key)" \
   -d '{"tenantId":"acme","workflow":"research-agent","input":{"topic":"queues"},"idempotencyKey":"demo-1"}' \
   http://127.0.0.1:7070/spool.v1.RunService/TriggerRun
 # {"runId":"01a2330f-…","created":true}   sending it again returns the same run with "created":false
