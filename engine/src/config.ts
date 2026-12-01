@@ -9,11 +9,13 @@ const integer = (min: number, max: number, fallback: number) =>
     .pipe(z.number().int().min(min).max(max))
     .prefault(String(fallback));
 
+const databaseUrl = z.url({
+  protocol: /^postgres(ql)?$/,
+  error: "must be a postgres:// or postgresql:// URL",
+});
+
 const environment = z.object({
-  DATABASE_URL: z.url({
-    protocol: /^postgres(ql)?$/,
-    error: "must be a postgres:// or postgresql:// URL",
-  }),
+  DATABASE_URL: databaseUrl,
   SPOOL_API_KEY: z.string().min(32, "must be at least 32 characters"),
   SPOOL_HOST: z.string().min(1).prefault("127.0.0.1"),
   SPOOL_PORT: integer(0, 65_535, 7070),
@@ -38,14 +40,25 @@ export class ConfigError extends Error {
   readonly code = "INVALID_CONFIG";
 }
 
-export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
-  const parsed = environment.safeParse(env);
+type Environment = Readonly<Record<string, string | undefined>>;
+
+function parse<T>(schema: z.ZodType<T>, env: Environment): T {
+  const parsed = schema.safeParse(env);
   if (!parsed.success) {
     // Only variable names and our own messages: values can contain credentials.
     const problems = parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`);
     throw new ConfigError(`invalid environment: ${problems.join("; ")}`);
   }
-  const values = parsed.data;
+  return parsed.data;
+}
+
+/** For tools that only touch the database, such as migrations: needs nothing else. */
+export function loadDatabaseUrl(env: Environment): string {
+  return parse(z.object({ DATABASE_URL: databaseUrl }), env).DATABASE_URL;
+}
+
+export function loadConfig(env: Environment): Config {
+  const values = parse(environment, env);
   return {
     databaseUrl: values.DATABASE_URL,
     apiKey: values.SPOOL_API_KEY,
