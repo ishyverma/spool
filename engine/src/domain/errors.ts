@@ -22,3 +22,14 @@ export class IdempotencyConflictError extends SpoolError {
     super("idempotency key was already used with different input");
   }
 }
+
+/** The engine is at capacity; the same request may succeed after `retryAfterSeconds`. */
+export class OverloadedError extends SpoolError {
+  override readonly name = "OverloadedError";
+  override readonly code = "OVERLOADED";
+  override readonly retryable = true;
+
+  constructor(readonly retryAfterSeconds: number) {
+    super("too much work is queued; retry later");
+  }
+}

@@ -4,7 +4,7 @@ export SPOOL_PG_PORT DATABASE_URL
 
 COMPOSE = docker compose -f deploy/compose.yaml
 
-.PHONY: install up down migrate generate proto check-generated lint typecheck test
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test
 
 install:
 	pnpm install --frozen-lockfile
@@ -28,6 +28,13 @@ proto:
 # Fails when committed generated code differs from what the sources produce.
 check-generated: proto
 	git diff --exit-code -- proto/gen
+
+build:
+	pnpm --filter @spool/engine build
+
+# Runs the engine against `make up`'s database with a development-only key.
+dev: build
+	SPOOL_API_KEY=$${SPOOL_API_KEY:-dev-only-key-not-for-production-use} pnpm --filter @spool/engine start
 
 lint:
 	pnpm lint

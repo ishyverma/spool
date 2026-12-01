@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ConfigError, loadConfig } from "../src/config.js";
 
+const KEY = "k".repeat(32);
+const valid = { DATABASE_URL: "postgres://spool:pw@localhost:5432/spool", SPOOL_API_KEY: KEY };
+
 function loadFailure(env: Record<string, string | undefined>): ConfigError {
   try {
     loadConfig(env);
@@ -12,33 +15,70 @@ function loadFailure(env: Record<string, string | undefined>): ConfigError {
 }
 
 describe("loadConfig", () => {
-  it("returns typed config for a valid environment", () => {
-    const config = loadConfig({ DATABASE_URL: "postgres://spool:pw@localhost:5432/spool" });
+  it("applies defaults to a minimal environment", () => {
+    expect(loadConfig(valid)).toEqual({
+      databaseUrl: valid.DATABASE_URL,
+      apiKey: KEY,
+      host: "127.0.0.1",
+      port: 7070,
+      maxQueueDepth: 100_000,
+      retryAfterSeconds: 2,
+      logLevel: "info",
+    });
+  });
 
-    expect(config).toEqual({ databaseUrl: "postgres://spool:pw@localhost:5432/spool" });
+  it("reads every setting", () => {
+    const config = loadConfig({
+      ...valid,
+      SPOOL_HOST: "0.0.0.0",
+      SPOOL_PORT: "0",
+      SPOOL_MAX_QUEUE_DEPTH: "5",
+      SPOOL_RETRY_AFTER_SECONDS: "30",
+      SPOOL_LOG_LEVEL: "debug",
+    });
+
+    expect(config).toMatchObject({
+      host: "0.0.0.0",
+      port: 0,
+      maxQueueDepth: 5,
+      retryAfterSeconds: 30,
+      logLevel: "debug",
+    });
   });
 
   it("accepts the postgresql:// scheme", () => {
-    const config = loadConfig({ DATABASE_URL: "postgresql://localhost/spool" });
-
-    expect(config.databaseUrl).toBe("postgresql://localhost/spool");
+    expect(loadConfig({ ...valid, DATABASE_URL: "postgresql://localhost/spool" }).databaseUrl).toBe(
+      "postgresql://localhost/spool",
+    );
   });
 
   it.each([
-    ["is missing", undefined],
-    ["is empty", ""],
-    ["is not a URL", "localhost:5432"],
-    ["uses another scheme", "mysql://localhost/spool"],
-  ])("refuses to start when DATABASE_URL %s", (_case, value) => {
-    const error = loadFailure({ DATABASE_URL: value });
+    ["DATABASE_URL", { DATABASE_URL: undefined }],
+    ["DATABASE_URL", { DATABASE_URL: "" }],
+    ["DATABASE_URL", { DATABASE_URL: "localhost:5432" }],
+    ["DATABASE_URL", { DATABASE_URL: "mysql://localhost/spool" }],
+    ["SPOOL_API_KEY", { SPOOL_API_KEY: undefined }],
+    ["SPOOL_API_KEY", { SPOOL_API_KEY: "k".repeat(31) }],
+    ["SPOOL_PORT", { SPOOL_PORT: "" }],
+    ["SPOOL_PORT", { SPOOL_PORT: "65536" }],
+    ["SPOOL_PORT", { SPOOL_PORT: "80abc" }],
+    ["SPOOL_PORT", { SPOOL_PORT: "-1" }],
+    ["SPOOL_MAX_QUEUE_DEPTH", { SPOOL_MAX_QUEUE_DEPTH: "0" }],
+    ["SPOOL_RETRY_AFTER_SECONDS", { SPOOL_RETRY_AFTER_SECONDS: "1.5" }],
+    ["SPOOL_LOG_LEVEL", { SPOOL_LOG_LEVEL: "verbose" }],
+  ])("refuses to start on a bad %s", (variable, overrides) => {
+    const error = loadFailure({ ...valid, ...overrides });
 
     expect(error.code).toBe("INVALID_CONFIG");
-    expect(error.message).toContain("DATABASE_URL");
+    expect(error.message).toContain(variable);
   });
 
-  it("never echoes the rejected value, which may hold a password", () => {
-    const error = loadFailure({ DATABASE_URL: "mysql://spool:hunter2@localhost/spool" });
+  it("never echoes rejected values, which may hold secrets", () => {
+    const error = loadFailure({
+      DATABASE_URL: "mysql://spool:hunter2@localhost/spool",
+      SPOOL_API_KEY: "short-secret",
+    });
 
-    expect(error.message).not.toContain("hunter2");
+    expect(error.message).not.toMatch(/hunter2|short-secret/);
   });
 });

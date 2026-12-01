@@ -104,3 +104,12 @@ export async function insertTask(tx: Queryable, task: NewTask): Promise<void> {
     INSERT INTO tasks (run_id, queue, tenant_id, workflow)
     VALUES (${task.runId}, ${task.queue}, ${task.tenantId}, ${task.workflow})`;
 }
+
+/**
+ * Tasks queued or leased. A plain count is fine because tasks holds only active runs;
+ * the queue depth loop runs it about once a second, not per request.
+ */
+export async function countTasks(sql: Queryable): Promise<number> {
+  const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM tasks`;
+  return row?.count ?? 0;
+}

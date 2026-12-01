@@ -1,6 +1,6 @@
 # Testing
 
-Every test runs against a real PostgreSQL 18 in a container (Testcontainers); nothing mocks the database. `make test` runs everything, about 5 s on a laptop after the image is pulled.
+Every test runs against a real PostgreSQL 18 in a container (Testcontainers); nothing mocks the database. `make test` builds the engine and runs everything, about 8 s on a laptop after the image is pulled.
 
 ## Layers
 

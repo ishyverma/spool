@@ -2,16 +2,17 @@ import { randomUUID } from "node:crypto";
 import http2 from "node:http2";
 import { create, fromJson, toBinary, type JsonValue as ProtoJson } from "@bufbuild/protobuf";
 import { ListValueSchema, StructSchema, ValueSchema, type Value } from "@bufbuild/protobuf/wkt";
-import { Code, ConnectError, createClient, type Client } from "@connectrpc/connect";
-import { createConnectTransport } from "@connectrpc/connect-node";
+import { Code, ConnectError, type Client } from "@connectrpc/connect";
 import { RunService, type TriggerRunRequest } from "@spool/proto/spool/v1/runs_pb";
 import fc from "fast-check";
 import { pino } from "pino";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { TriggerRunRequestSchema } from "@spool/proto/spool/v1/runs_pb";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { startServer, type RunningServer } from "../../src/transport/server.js";
+import type { RunningServer } from "../../src/transport/server.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
+import { runClient, startTestServer, TEST_API_KEY } from "../support/server.js";
+import { waitFor } from "../support/wait.js";
 
 type Request = MessageInitShape<typeof TriggerRunRequestSchema>;
 
@@ -25,15 +26,9 @@ const errorLogs: string[] = [];
 beforeAll(async () => {
   db = await createTestDatabase();
   const logger = pino({ level: "error" }, { write: (line: string) => errorLogs.push(line) });
-  server = await startServer({ sql: db.sql, logger, host: "127.0.0.1", port: 0 });
-  binary = createClient(
-    RunService,
-    createConnectTransport({ baseUrl: server.url, httpVersion: "2" }),
-  );
-  json = createClient(
-    RunService,
-    createConnectTransport({ baseUrl: server.url, httpVersion: "2", useBinaryFormat: false }),
-  );
+  server = await startTestServer(db, { logger });
+  binary = runClient(server.url);
+  json = runClient(server.url, { binary: false });
 });
 
 beforeEach(() => {
@@ -275,16 +270,8 @@ describe("load and shutdown", () => {
   });
 
   it("finishes a request that is in flight when close() is called", async () => {
-    const own = await startServer({
-      sql: db.sql,
-      logger: pino({ level: "silent" }),
-      host: "127.0.0.1",
-      port: 0,
-    });
-    const client = createClient(
-      RunService,
-      createConnectTransport({ baseUrl: own.url, httpVersion: "2" }),
-    );
+    const own = await startTestServer(db);
+    const client = runClient(own.url);
     const tenant = `t-${randomUUID()}`;
     const blocker = (await import("postgres")).default(db.url, { max: 1 });
 
@@ -314,7 +301,7 @@ describe("load and shutdown", () => {
           SELECT count(*)::int AS waiting FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event_type = 'Lock'`;
         return (row?.waiting ?? 0) > 0;
-      });
+      }, "the request to block on the held key");
 
       let closed = false;
       const closing = own.close().then(() => (closed = true));
@@ -340,6 +327,7 @@ async function raw(headers: http2.OutgoingHttpHeaders, body: string | Uint8Array
       const stream = session.request({
         ":method": "POST",
         ":path": "/spool.v1.RunService/TriggerRun",
+        authorization: `Bearer ${TEST_API_KEY}`,
         ...headers,
       });
       let status = 0;
@@ -359,14 +347,6 @@ async function raw(headers: http2.OutgoingHttpHeaders, body: string | Uint8Array
     });
   } finally {
     session.close();
-  }
-}
-/** Polls a condition with a deadline instead of sleeping for a guessed duration. */
-async function waitFor(condition: () => Promise<boolean>, timeoutMs = 5000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await condition())) {
-    if (Date.now() > deadline) throw new Error(`condition not met within ${String(timeoutMs)} ms`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
 
