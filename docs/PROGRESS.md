@@ -3,22 +3,24 @@
 ## Done
 
 - M0 step 1: pnpm workspace, strict TypeScript, ESLint, Prettier, Vitest, Makefile, CI workflow, validated engine config.
+- M0 step 2: Compose with PostgreSQL 18, schema and migrations, lock-protected migration runner, Testcontainers integration tests, `make up`.
+
+M0 is complete apart from a first CI run.
 
 ## Next
 
-- M0 step 2: Docker Compose with PostgreSQL 18, Drizzle schema (including D8–D13), first migration, Testcontainers integration test, `make up`.
+- M1 step 1: claim query with `SKIP LOCKED` and leases in `engine/src/store/tasks.ts`, proven with many concurrent claimers; record its `EXPLAIN (ANALYZE, BUFFERS)` plan.
 
 ## Not verified
 
-- The CI workflow has never run: there is no remote yet.
+- The CI workflow has never run.
+- Index usage by real queries: no hot-path query exists yet.
 
 ## Constraints
 
-- One week from 2026-12-01 (deadline 2026-12-08).
-- Free services only.
+- One week from 2026-12-01 (deadline 2026-12-08). Scope: M0–M5 (D22).
+- Free services only; laptop benchmarks (D23).
 
 ## Open questions
 
-- Scope for the deadline. Proposed: M0 to M5 (P0 requirements plus baseline numbers); M6 to M9 afterwards.
-- Benchmark hardware. The PRD's fixed cloud VM is not affordable; any substitute and its limits must be stated with every result.
-- Hours available per week.
+- Hours available per day.

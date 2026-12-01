@@ -1,3 +1,3 @@
 # deploy
 
-Local and deployment configuration. Empty until the Compose step.
+Local and deployment configuration. `compose.yaml` runs Postgres for development.

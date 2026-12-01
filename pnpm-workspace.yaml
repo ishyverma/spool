@@ -1,2 +1,9 @@
 packages:
   - engine
+
+# Install scripts stay disabled: esbuild ships prebuilt binaries and the rest are optional speedups.
+allowBuilds:
+  cpu-features: false
+  esbuild: false
+  protobufjs: false
+  ssh2: false

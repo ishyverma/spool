@@ -1,0 +1,165 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  customType,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+const instant = (name: string) => timestamp(name, { withTimezone: true });
+
+/** One row per workflow execution. */
+export const runs = pgTable(
+  "runs",
+  {
+    id: uuid("id").primaryKey(),
+    tenantId: text("tenant_id").notNull(),
+    workflow: text("workflow").notNull(),
+    status: text("status").notNull(),
+    input: jsonb("input").notNull(),
+    output: jsonb("output"),
+    error: jsonb("error"),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: instant("created_at").notNull().defaultNow(),
+    updatedAt: instant("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "runs_status_check",
+      sql`${t.status} IN ('queued','running','sleeping','waiting','succeeded','failed','cancelled')`,
+    ),
+  ],
+);
+
+/** Separate from runs so uniqueness survives partitioning runs later. */
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    tenantId: text("tenant_id").notNull(),
+    workflow: text("workflow").notNull(),
+    key: text("key").notNull(),
+    runId: uuid("run_id").notNull(),
+    inputHash: bytea("input_hash").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.workflow, t.key] })],
+);
+
+/** The final result of each step. Replay reads this. */
+export const steps = pgTable(
+  "steps",
+  {
+    runId: uuid("run_id").notNull(),
+    seq: integer("seq").notNull(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(),
+    status: text("status").notNull(),
+    output: jsonb("output"),
+    error: jsonb("error"),
+    attempts: integer("attempts").notNull().default(1),
+    tokensIn: integer("tokens_in"),
+    tokensOut: integer("tokens_out"),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
+    startedAt: instant("started_at").notNull(),
+    finishedAt: instant("finished_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.runId, t.seq] }),
+    check("steps_kind_check", sql`${t.kind} IN ('run','sleep','wait_event','llm')`),
+    check("steps_status_check", sql`${t.status} IN ('succeeded','failed')`),
+  ],
+);
+
+/** Append-only history of failed attempts. */
+export const stepAttempts = pgTable(
+  "step_attempts",
+  {
+    runId: uuid("run_id").notNull(),
+    seq: integer("seq").notNull(),
+    failure: integer("failure").notNull(),
+    error: jsonb("error").notNull(),
+    startedAt: instant("started_at").notNull(),
+    finishedAt: instant("finished_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.seq, t.failure] })],
+);
+
+/**
+ * Hot dispatch queue: at most one row per runnable or leased run.
+ * Storage parameters are set in a custom migration; Drizzle cannot express them.
+ */
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: bigint("id", { mode: "bigint" }).primaryKey().generatedAlwaysAsIdentity(),
+    runId: uuid("run_id").notNull().unique(),
+    queue: text("queue").notNull(),
+    tenantId: text("tenant_id").notNull(),
+    workflow: text("workflow").notNull(),
+    concurrencyKey: text("concurrency_key"),
+    priority: smallint("priority").notNull().default(0),
+    runAfter: instant("run_after").notNull().defaultNow(),
+    /** Fencing token: incremented by every claim and used for nothing else. */
+    attempt: integer("attempt").notNull().default(0),
+    stepFailures: integer("step_failures").notNull().default(0),
+    leaseExpiries: integer("lease_expiries").notNull().default(0),
+    leaseOwner: text("lease_owner"),
+    leaseExpiresAt: instant("lease_expires_at"),
+  },
+  (t) => [
+    index("tasks_ready")
+      .on(t.queue, t.priority.desc().nullsFirst(), t.runAfter)
+      .where(sql`${t.leaseOwner} IS NULL`),
+    index("tasks_leases")
+      .on(t.leaseExpiresAt)
+      .where(sql`${t.leaseOwner} IS NOT NULL`),
+    check("tasks_lease_check", sql`(${t.leaseOwner} IS NULL) = (${t.leaseExpiresAt} IS NULL)`),
+  ],
+);
+
+/** Runs parked on a sleep or an event. wake_at is the wake time or the event timeout. */
+export const waits = pgTable(
+  "waits",
+  {
+    runId: uuid("run_id").primaryKey(),
+    seq: integer("seq").notNull(),
+    tenantId: text("tenant_id").notNull(),
+    kind: text("kind").notNull(),
+    wakeAt: instant("wake_at").notNull(),
+    eventName: text("event_name"),
+    match: jsonb("match"),
+  },
+  (t) => [
+    index("waits_wake").on(t.wakeAt),
+    index("waits_event")
+      .on(t.tenantId, t.eventName)
+      .where(sql`${t.kind} = 'event'`),
+    check("waits_kind_check", sql`${t.kind} IN ('sleep','event')`),
+    check(
+      "waits_event_check",
+      sql`(${t.kind} = 'event') = (${t.eventName} IS NOT NULL) AND (${t.eventName} IS NULL) = (${t.match} IS NULL)`,
+    ),
+  ],
+);
+
+/** Received events, kept so one that arrives before its wait is not lost. */
+export const events = pgTable(
+  "events",
+  {
+    id: bigint("id", { mode: "bigint" }).primaryKey().generatedAlwaysAsIdentity(),
+    tenantId: text("tenant_id").notNull(),
+    name: text("name").notNull(),
+    payload: jsonb("payload").notNull(),
+    createdAt: instant("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("events_lookup").on(t.tenantId, t.name, t.createdAt)],
+);
