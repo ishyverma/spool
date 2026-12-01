@@ -11,14 +11,21 @@ Requires Node 24, pnpm 12 and Docker.
 ```sh
 make install
 make up      # Postgres 18 on 127.0.0.1:5432
-make dev     # engine on http://127.0.0.1:7070 with a development-only API key
+make dev     # engine on http://127.0.0.1:7070; keeps running until Ctrl+C
 ```
 
-Trigger a run. One port serves HTTP/1.1 JSON (curl, `fetch`, webhook senders), HTTP/2, gRPC and gRPC-Web:
+`make dev` uses a development-only API key unless you set your own (at least 32 characters):
+
+```sh
+export SPOOL_API_KEY=$(openssl rand -hex 32)
+make dev
+```
+
+In a second terminal, trigger a run with the same key. One port serves HTTP/1.1 JSON (curl, `fetch`, webhook senders), HTTP/2, gRPC and gRPC-Web:
 
 ```sh
 curl -H 'content-type: application/json' \
-  -H 'authorization: Bearer dev-only-key-not-for-production-use' \
+  -H "authorization: Bearer ${SPOOL_API_KEY:-dev-only-key-not-for-production-use}" \
   -d '{"tenantId":"acme","workflow":"research-agent","input":{"topic":"queues"},"idempotencyKey":"demo-1"}' \
   http://127.0.0.1:7070/spool.v1.RunService/TriggerRun
 # {"runId":"01a2330f-…","created":true}   sending it again returns the same run with "created":false
