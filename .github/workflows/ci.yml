@@ -20,6 +20,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: make install
+      - run: make check-generated
       - run: make lint
       - run: make typecheck
       - run: make test

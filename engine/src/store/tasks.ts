@@ -1,4 +1,4 @@
-import type { Sql } from "postgres";
+import type { Queryable } from "./transaction.js";
 
 /** One round trip claims at most this many tasks. */
 export const MAX_CLAIM_BATCH = 1000;
@@ -31,7 +31,7 @@ export interface ClaimedTask {
  * CTE instead made the planner seq-scan the whole table (docs/QUERY_PLANS.md). Concurrent
  * claimers skip each other's locked rows instead of waiting.
  */
-export async function claimTasks(sql: Sql, request: ClaimRequest): Promise<ClaimedTask[]> {
+export async function claimTasks(sql: Queryable, request: ClaimRequest): Promise<ClaimedTask[]> {
   const { queue, workflows, owner, limit, leaseMs } = request;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_CLAIM_BATCH) {
     throw new RangeError(`limit must be an integer from 1 to ${String(MAX_CLAIM_BATCH)}`);
@@ -73,7 +73,7 @@ export async function claimTasks(sql: Sql, request: ClaimRequest): Promise<Claim
  *
  * Plan: Index Scan on tasks_leases, then primary-key lookups. Returns the released ids.
  */
-export async function releaseExpiredLeases(sql: Sql, limit: number): Promise<string[]> {
+export async function releaseExpiredLeases(sql: Queryable, limit: number): Promise<string[]> {
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_CLAIM_BATCH) {
     throw new RangeError(`limit must be an integer from 1 to ${String(MAX_CLAIM_BATCH)}`);
   }
@@ -89,4 +89,18 @@ export async function releaseExpiredLeases(sql: Sql, limit: number): Promise<str
     ))
     RETURNING t.id::text AS id`;
   return rows.map((row) => row.id);
+}
+
+export interface NewTask {
+  readonly runId: string;
+  readonly queue: string;
+  readonly tenantId: string;
+  readonly workflow: string;
+}
+
+/** Makes a run claimable now. The unique run_id keeps it to one task per run. */
+export async function insertTask(tx: Queryable, task: NewTask): Promise<void> {
+  await tx`
+    INSERT INTO tasks (run_id, queue, tenant_id, workflow)
+    VALUES (${task.runId}, ${task.queue}, ${task.tenantId}, ${task.workflow})`;
 }

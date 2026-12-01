@@ -1,8 +1,11 @@
 packages:
   - engine
+  - proto
 
-# Install scripts stay disabled: esbuild ships prebuilt binaries and the rest are optional speedups.
+# Install scripts stay disabled: buf and esbuild ship prebuilt binaries as optional
+# dependencies, and the rest are optional speedups.
 allowBuilds:
+  "@bufbuild/buf": false
   cpu-features: false
   esbuild: false
   protobufjs: false
