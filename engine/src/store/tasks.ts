@@ -1,0 +1,92 @@
+import type { Sql } from "postgres";
+
+/** One round trip claims at most this many tasks. */
+export const MAX_CLAIM_BATCH = 1000;
+
+export interface ClaimRequest {
+  readonly queue: string;
+  /** Workflows the claiming worker can run. */
+  readonly workflows: readonly string[];
+  readonly owner: string;
+  /** At most the claimer's free slots, so nothing is claimed that cannot start. */
+  readonly limit: number;
+  readonly leaseMs: number;
+}
+
+export interface ClaimedTask {
+  readonly id: string;
+  readonly runId: string;
+  readonly tenantId: string;
+  readonly workflow: string;
+  /** Fencing token: a completion must present it. */
+  readonly attempt: number;
+}
+
+/**
+ * Leases runnable tasks to `owner`. Expiry uses the database clock, so engine clock skew
+ * cannot shorten or extend a lease.
+ *
+ * Plan: Index Scan on tasks_ready (queue, run_after <= now()) in index order, so no sort;
+ * `workflow` is a filter. The outer UPDATE finds the picked rows by primary key: joining a
+ * CTE instead made the planner seq-scan the whole table (docs/QUERY_PLANS.md). Concurrent
+ * claimers skip each other's locked rows instead of waiting.
+ */
+export async function claimTasks(sql: Sql, request: ClaimRequest): Promise<ClaimedTask[]> {
+  const { queue, workflows, owner, limit, leaseMs } = request;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_CLAIM_BATCH) {
+    throw new RangeError(`limit must be an integer from 1 to ${String(MAX_CLAIM_BATCH)}`);
+  }
+  if (!Number.isInteger(leaseMs) || leaseMs < 1) {
+    throw new RangeError("leaseMs must be a positive integer");
+  }
+  if (workflows.length === 0) throw new RangeError("workflows must not be empty");
+  if (owner.length === 0) throw new RangeError("owner must not be empty");
+
+  // RETURNING follows the primary-key scan, so restore claim order for dispatch.
+  return sql<ClaimedTask[]>`
+    WITH claimed AS (
+      UPDATE tasks t
+      SET lease_owner = ${owner},
+          lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000}),
+          attempt = t.attempt + 1
+      WHERE t.id = ANY(ARRAY(
+        SELECT id FROM tasks
+        WHERE queue = ${queue}
+          AND lease_owner IS NULL
+          AND run_after <= now()
+          AND workflow = ANY(${[...workflows]}::text[])
+        ORDER BY priority DESC, run_after
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED
+      ))
+      RETURNING t.id, t.run_id, t.tenant_id, t.workflow, t.attempt, t.priority, t.run_after
+    )
+    SELECT id::text AS id, run_id AS "runId", tenant_id AS "tenantId", workflow, attempt
+    FROM claimed
+    ORDER BY priority DESC, run_after`;
+}
+
+/**
+ * Returns tasks whose lease has expired to the queue and counts the expiry. Safe to run
+ * from every engine at once: SKIP LOCKED gives each expired row to one reaper, and the
+ * locking read re-checks the expiry, so a heartbeat that committed first wins.
+ *
+ * Plan: Index Scan on tasks_leases, then primary-key lookups. Returns the released ids.
+ */
+export async function releaseExpiredLeases(sql: Sql, limit: number): Promise<string[]> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_CLAIM_BATCH) {
+    throw new RangeError(`limit must be an integer from 1 to ${String(MAX_CLAIM_BATCH)}`);
+  }
+  const rows = await sql<{ id: string }[]>`
+    UPDATE tasks t
+    SET lease_owner = NULL, lease_expires_at = NULL, lease_expiries = t.lease_expiries + 1
+    WHERE t.id = ANY(ARRAY(
+      SELECT id FROM tasks
+      WHERE lease_owner IS NOT NULL AND lease_expires_at <= now()
+      ORDER BY lease_expires_at
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED
+    ))
+    RETURNING t.id::text AS id`;
+  return rows.map((row) => row.id);
+}

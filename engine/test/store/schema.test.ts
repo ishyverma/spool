@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { applyMigrations } from "../src/store/migrate.js";
-import { createTestDatabase, type TestDatabase } from "./support/database.js";
+import { applyMigrations } from "../../src/store/migrate.js";
+import { createTestDatabase, type TestDatabase } from "../support/database.js";
 
 const UNIQUE_VIOLATION = "23505";
 const CHECK_VIOLATION = "23514";

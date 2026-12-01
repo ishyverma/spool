@@ -1,0 +1,224 @@
+import { randomUUID } from "node:crypto";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { claimTasks, releaseExpiredLeases, type ClaimRequest } from "../../src/store/tasks.js";
+import { createTestDatabase, type TestDatabase } from "../support/database.js";
+
+let db: TestDatabase;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+});
+
+afterAll(async () => {
+  await db.drop();
+});
+
+interface SeedOptions {
+  readonly workflow?: string;
+  readonly priority?: number;
+  /** Seconds from the database's now(); positive means not yet runnable. */
+  readonly runAfterSeconds?: number;
+}
+
+/** Each test uses its own queue, so tests sharing the database cannot see each other's tasks. */
+function freshQueue(): string {
+  return `q-${randomUUID()}`;
+}
+
+async function seed(queue: string, count: number, options: SeedOptions = {}): Promise<string[]> {
+  const rows = await db.sql<{ runId: string }[]>`
+    INSERT INTO tasks (run_id, queue, tenant_id, workflow, priority, run_after)
+    SELECT gen_random_uuid(), ${queue}, 't', ${options.workflow ?? "w"}, ${options.priority ?? 0},
+           now() + make_interval(secs => ${options.runAfterSeconds ?? 0})
+    FROM generate_series(1, ${count})
+    RETURNING run_id AS "runId"`;
+  return rows.map((row) => row.runId);
+}
+
+function request(queue: string, overrides: Partial<ClaimRequest> = {}): ClaimRequest {
+  return { queue, workflows: ["w"], owner: "worker-1", limit: 10, leaseMs: 30_000, ...overrides };
+}
+
+async function expireLeases(queue: string): Promise<void> {
+  await db.sql`
+    UPDATE tasks SET lease_expires_at = now() - interval '1 second'
+    WHERE queue = ${queue} AND lease_owner IS NOT NULL`;
+}
+
+describe("claimTasks", () => {
+  it("leases up to the limit and increments the fencing token", async () => {
+    const queue = freshQueue();
+    await seed(queue, 5);
+
+    const claimed = await claimTasks(db.sql, request(queue, { limit: 3 }));
+
+    expect(claimed).toHaveLength(3);
+    expect(claimed.every((task) => task.attempt === 1)).toBe(true);
+    const leased = await db.sql`
+      SELECT 1 FROM tasks
+      WHERE queue = ${queue} AND lease_owner = 'worker-1'
+        AND lease_expires_at BETWEEN now() + interval '29 seconds' AND now() + interval '31 seconds'`;
+    expect(leased).toHaveLength(3);
+  });
+
+  it("does not claim a task that is already leased", async () => {
+    const queue = freshQueue();
+    await seed(queue, 2);
+    await claimTasks(db.sql, request(queue, { limit: 2 }));
+
+    await expect(claimTasks(db.sql, request(queue, { owner: "worker-2" }))).resolves.toEqual([]);
+  });
+
+  it("does not claim a task before its run_after", async () => {
+    const queue = freshQueue();
+    await seed(queue, 1, { runAfterSeconds: 60 });
+
+    await expect(claimTasks(db.sql, request(queue))).resolves.toEqual([]);
+  });
+
+  it("claims only the requested queue and workflows", async () => {
+    const queue = freshQueue();
+    const [wanted] = await seed(queue, 1, { workflow: "wanted" });
+    await seed(queue, 1, { workflow: "other" });
+    await seed(freshQueue(), 1, { workflow: "wanted" });
+
+    const claimed = await claimTasks(db.sql, request(queue, { workflows: ["wanted"] }));
+
+    expect(claimed.map((task) => task.runId)).toEqual([wanted]);
+  });
+
+  it("claims higher priority first, then the oldest run_after", async () => {
+    const queue = freshQueue();
+    const [late] = await seed(queue, 1, { runAfterSeconds: -10 });
+    const [early] = await seed(queue, 1, { runAfterSeconds: -20 });
+    const [urgent] = await seed(queue, 1, { priority: 5, runAfterSeconds: -1 });
+
+    const claimed = await claimTasks(db.sql, request(queue));
+
+    expect(claimed.map((task) => task.runId)).toEqual([urgent, early, late]);
+  });
+
+  it("skips a task another claimer has locked instead of waiting for it", async () => {
+    const queue = freshQueue();
+    const [locked, free] = await seed(queue, 2);
+    // Fails the claim if it waits on the lock, instead of hanging the test.
+    const impatient = postgres(db.url, { max: 1, connection: { lock_timeout: 1000 } });
+    try {
+      await db.sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM tasks WHERE run_id = ${locked ?? ""} FOR UPDATE`;
+
+        const claimed = await claimTasks(impatient, request(queue));
+
+        expect(claimed.map((task) => task.runId)).toEqual([free]);
+      });
+    } finally {
+      await impatient.end();
+    }
+  });
+
+  it.each([
+    ["a zero limit", { limit: 0 }],
+    ["a limit above the batch cap", { limit: 1001 }],
+    ["a fractional limit", { limit: 1.5 }],
+    ["a zero lease", { leaseMs: 0 }],
+    ["no workflows", { workflows: [] }],
+    ["an empty owner", { owner: "" }],
+  ])("rejects %s", async (_case, overrides) => {
+    await expect(claimTasks(db.sql, request(freshQueue(), overrides))).rejects.toThrow(RangeError);
+  });
+});
+
+describe("claimTasks under contention", () => {
+  it("never leases a task to two of many concurrent claimers", async () => {
+    const queue = freshQueue();
+    const taskCount = 2000;
+    await seed(queue, taskCount);
+    const claimers = 32;
+    const pool = postgres(db.url, { max: claimers });
+
+    async function drain(owner: string): Promise<string[]> {
+      const won: string[] = [];
+      for (;;) {
+        const batch = await claimTasks(pool, request(queue, { owner, limit: 7 }));
+        if (batch.length === 0) return won;
+        won.push(...batch.map((task) => task.runId));
+      }
+    }
+
+    try {
+      const results = await Promise.all(
+        Array.from({ length: claimers }, (_, n) => drain(`worker-${String(n)}`)),
+      );
+      const all = results.flat();
+
+      expect(all).toHaveLength(taskCount);
+      expect(new Set(all).size).toBe(taskCount);
+      expect(results.filter((won) => won.length > 0).length).toBeGreaterThan(1);
+      const [counts] = await db.sql`
+        SELECT count(*)::int AS total, max(attempt) AS "maxAttempt"
+        FROM tasks WHERE queue = ${queue}`;
+      expect(counts).toEqual({ total: taskCount, maxAttempt: 1 });
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+describe("releaseExpiredLeases", () => {
+  it("returns an expired task to the queue for another worker, with a higher attempt", async () => {
+    const queue = freshQueue();
+    await seed(queue, 1);
+    const [first] = await claimTasks(db.sql, request(queue, { owner: "crashed" }));
+    await expireLeases(queue);
+
+    await releaseExpiredLeases(db.sql, 100);
+    const [second] = await claimTasks(db.sql, request(queue, { owner: "worker-2" }));
+
+    expect(second?.runId).toBe(first?.runId);
+    expect(second?.attempt).toBe(2);
+    const [row] = await db.sql`SELECT lease_expiries FROM tasks WHERE queue = ${queue}`;
+    expect(row).toEqual({ lease_expiries: 1 });
+  });
+
+  it("leaves a live lease alone", async () => {
+    const queue = freshQueue();
+    await seed(queue, 1);
+    const [claimed] = await claimTasks(db.sql, request(queue));
+
+    // The reaper is not scoped to a queue, so drain everything it would release.
+    const released: string[] = [];
+    for (let batch = await releaseExpiredLeases(db.sql, 1000); batch.length > 0;) {
+      released.push(...batch);
+      batch = await releaseExpiredLeases(db.sql, 1000);
+    }
+
+    expect(released).not.toContain(claimed?.id);
+    const [row] = await db.sql`SELECT lease_owner FROM tasks WHERE queue = ${queue}`;
+    expect(row).toEqual({ lease_owner: "worker-1" });
+  });
+
+  it("releases each expired task exactly once across concurrent reapers", async () => {
+    const queue = freshQueue();
+    await seed(queue, 300);
+    await claimTasks(db.sql, request(queue, { limit: 300 }));
+    await expireLeases(queue);
+    const pool = postgres(db.url, { max: 8 });
+
+    try {
+      await Promise.all(
+        Array.from({ length: 8 }, async () => {
+          while ((await releaseExpiredLeases(pool, 20)).length > 0);
+        }),
+      );
+
+      const [row] = await db.sql`
+        SELECT count(*) FILTER (WHERE lease_expiries = 1)::int AS once,
+               count(*) FILTER (WHERE lease_owner IS NOT NULL)::int AS leased
+        FROM tasks WHERE queue = ${queue}`;
+      expect(row).toEqual({ once: 300, leased: 0 });
+    } finally {
+      await pool.end();
+    }
+  });
+});
