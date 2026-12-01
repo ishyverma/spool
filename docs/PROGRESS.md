@@ -5,16 +5,16 @@
 - M0 step 1: pnpm workspace, strict TypeScript, ESLint, Prettier, Vitest, Makefile, CI workflow, validated engine config.
 - M0 step 2: Compose with PostgreSQL 18, schema and migrations, lock-protected migration runner, Testcontainers integration tests, `make up`.
 
-M0 is complete apart from a first CI run.
+- M1 step 1: `claimTasks` (batched `SKIP LOCKED` claims with leases on the database clock) and `releaseExpiredLeases`; 32 concurrent claimers over 2,000 tasks and 8 concurrent reapers; plans in `docs/QUERY_PLANS.md`.
 
 ## Next
 
-- M1 step 1: claim query with `SKIP LOCKED` and leases in `engine/src/store/tasks.ts`, proven with many concurrent claimers; record its `EXPLAIN (ANALYZE, BUFFERS)` plan.
+- M1 step 2: trigger API. `proto/` with buf, a ConnectRPC `TriggerRun` handler validated by Zod, and a service that writes the idempotency key, run and first task in one transaction (D13 conflict on different input). Proof: 100 concurrent triggers with one key create one run.
 
 ## Not verified
 
-- The CI workflow has never run.
-- Index usage by real queries: no hot-path query exists yet.
+- Claiming has not been measured for throughput; plans were taken at 20,000 tasks only.
+- Nothing calls the reaper on a timer yet (M2).
 
 ## Constraints
 
