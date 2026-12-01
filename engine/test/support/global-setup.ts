@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { TestProject } from "vitest/node";
 
@@ -8,6 +10,11 @@ declare module "vitest" {
 }
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
+  // Process tests run the compiled engine; build it so they never test stale output.
+  execFileSync("pnpm", ["run", "build"], {
+    cwd: fileURLToPath(new URL("../..", import.meta.url)),
+    stdio: "inherit",
+  });
   // Test files run in parallel against this one server, each with its own pools.
   const container = await new PostgreSqlContainer("postgres:18")
     .withCommand(["postgres", "-c", "max_connections=500"])

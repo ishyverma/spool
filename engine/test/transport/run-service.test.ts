@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { Code, ConnectError, createClient, type Client } from "@connectrpc/connect";
-import { createConnectTransport } from "@connectrpc/connect-node";
+import http2 from "node:http2";
+import { Code, ConnectError, type Client } from "@connectrpc/connect";
 import { fromJson } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { RunService } from "@spool/proto/spool/v1/runs_pb";
-import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startServer, type RunningServer } from "../../src/transport/server.js";
+import type { RunningServer } from "../../src/transport/server.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
-
-const silent = pino({ level: "silent" });
+import { runClient, startTestServer, TEST_API_KEY } from "../support/server.js";
 
 let db: TestDatabase;
 let server: RunningServer;
@@ -17,12 +15,9 @@ let client: Client<typeof RunService>;
 
 beforeAll(async () => {
   db = await createTestDatabase();
-  server = await startServer({ sql: db.sql, logger: silent, host: "127.0.0.1", port: 0 });
-  client = createClient(
-    RunService,
-    // JSON encoding, as curl would send it.
-    createConnectTransport({ baseUrl: server.url, httpVersion: "2", useBinaryFormat: false }),
-  );
+  server = await startTestServer(db);
+  // JSON encoding, as curl would send it.
+  client = runClient(server.url, { binary: false });
 });
 
 afterAll(async () => {
@@ -98,16 +93,8 @@ describe("RunService.TriggerRun over HTTP/2", () => {
   it("hides database errors behind INTERNAL", async () => {
     const broken = await createTestDatabase();
     await broken.sql`DROP TABLE tasks`;
-    const brokenServer = await startServer({
-      sql: broken.sql,
-      logger: silent,
-      host: "127.0.0.1",
-      port: 0,
-    });
-    const brokenClient = createClient(
-      RunService,
-      createConnectTransport({ baseUrl: brokenServer.url, httpVersion: "2" }),
-    );
+    const brokenServer = await startTestServer(broken);
+    const brokenClient = runClient(brokenServer.url);
 
     try {
       const error = await connectError(
@@ -122,12 +109,69 @@ describe("RunService.TriggerRun over HTTP/2", () => {
     }
   });
 
+  it("always includes `created` in JSON responses, even when it is false", async () => {
+    const body = JSON.stringify({
+      tenantId: `t-${randomUUID()}`,
+      workflow: "w",
+      input: 1,
+      idempotencyKey: "k",
+    });
+    const send = async () => {
+      const session = http2.connect(server.url);
+      try {
+        return await new Promise<string>((resolve, reject) => {
+          const stream = session.request({
+            ":method": "POST",
+            ":path": "/spool.v1.RunService/TriggerRun",
+            "content-type": "application/json",
+            authorization: `Bearer ${TEST_API_KEY}`,
+          });
+          let text = "";
+          stream.setEncoding("utf8");
+          stream.on("data", (chunk: string) => {
+            text += chunk;
+          });
+          stream.on("end", () => {
+            resolve(text);
+          });
+          stream.on("error", reject);
+          stream.end(body);
+        });
+      } finally {
+        session.close();
+      }
+    };
+
+    await send();
+
+    expect(JSON.parse(await send())).toMatchObject({ created: false });
+  });
+
+  it("cuts a connection whose client never reads its response once the drain timeout passes", async () => {
+    const own = await startTestServer(db, { drainTimeoutMs: 200 });
+    const session = http2.connect(own.url);
+    const stream = session.request({
+      ":method": "POST",
+      ":path": "/spool.v1.RunService/TriggerRun",
+      "content-type": "application/json",
+      authorization: `Bearer ${TEST_API_KEY}`,
+    });
+    stream.on("error", () => undefined);
+    session.on("error", () => undefined);
+    stream.end(JSON.stringify({ tenantId: "t", workflow: "w", input: 1 }));
+    await new Promise((resolve) => stream.once("response", resolve));
+
+    const started = performance.now();
+    await own.close();
+
+    expect(performance.now() - started).toBeGreaterThanOrEqual(150);
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(session.destroyed || session.closed).toBe(true);
+  });
+
   it("closes while a client still holds an open connection", async () => {
-    const extra = await startServer({ sql: db.sql, logger: silent, host: "127.0.0.1", port: 0 });
-    const extraClient = createClient(
-      RunService,
-      createConnectTransport({ baseUrl: extra.url, httpVersion: "2" }),
-    );
+    const extra = await startTestServer(db);
+    const extraClient = runClient(extra.url);
     await extraClient.triggerRun({ tenantId: "t", workflow: "w", input: json(1) });
 
     await expect(extra.close()).resolves.toBeUndefined();

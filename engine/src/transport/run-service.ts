@@ -6,6 +6,7 @@ import type { Sql } from "postgres";
 import { z } from "zod";
 import { InvalidArgumentError } from "../domain/errors.js";
 import { isStorableText, jsonProblem, type JsonValue } from "../domain/json.js";
+import type { AdmissionControl } from "../services/admission.js";
 import { triggerRun, type TriggerRunCommand } from "../services/trigger-run.js";
 
 export const MAX_INPUT_BYTES = 256 * 1024;
@@ -60,9 +61,15 @@ function parseTriggerRun(request: TriggerRunRequest): TriggerRunCommand {
   return { ...rest, idempotencyKey };
 }
 
-export function registerRunService(router: ConnectRouter, deps: { readonly sql: Sql }): void {
+export interface RunServiceDeps {
+  readonly sql: Sql;
+  readonly admission: AdmissionControl;
+}
+
+export function registerRunService(router: ConnectRouter, deps: RunServiceDeps): void {
   router.service(RunService, {
     async triggerRun(request) {
+      deps.admission.check();
       const result = await triggerRun(deps.sql, parseTriggerRun(request));
       return { runId: result.runId, created: result.created };
     },

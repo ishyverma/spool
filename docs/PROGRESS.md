@@ -8,17 +8,16 @@
 - M1 step 1: `claimTasks` (batched `SKIP LOCKED` claims with leases on the database clock) and `releaseExpiredLeases`; 32 concurrent claimers over 2,000 tasks and 8 concurrent reapers; plans in `docs/QUERY_PLANS.md`.
 - M1 step 2: `RunService.TriggerRun` over ConnectRPC (HTTP/2), Zod validation, typed errors, and a service that writes the idempotency key, run and task in one transaction. 100 concurrent triggers with one key create one run.
 - Hardening: property-based, hostile-input, fuzz and chaos tests for everything above (`docs/TESTING.md`). Found and fixed: 8 kinds of client input answered as INTERNAL, JSON `null` rejected, and a driver that could crash or break transactions when a connection drops (D31).
+- M1 step 3: runnable engine (`make dev`), validated config, API key, load shedding with 429 and `Retry-After`, graceful shutdown with a drain deadline; tested by spawning the built engine. Verified by hand with curl.
 
 ## Next
 
-- M1 step 3: runnable engine and API protection. `main.ts` with graceful shutdown on SIGTERM, a build that `node` runs, the static API key (D14), and `429` with `Retry-After` when queue depth passes a configured limit (invariant 9). Proof: requests without the key are rejected; a full queue sheds load; shutdown finishes in-flight requests.
-- M1 step 4: a worker that claims a task, runs a hardcoded step and completes it, end to end.
+- M1 step 4: walking skeleton. A temporary unary RPC (D18) for a worker to claim a task and complete it with fencing on owner, attempt and live lease; completing marks the run succeeded and deletes the task in one transaction. A test worker runs a hardcoded step end to end. Proof: a stale or expired completion is rejected and counted, and the run finishes exactly once with concurrent completers.
 
 ## Not verified
 
 - Claiming has not been measured for throughput; plans were taken at 20,000 tasks only.
 - Nothing calls the reaper on a timer yet (M2).
-- The engine cannot be started as a process yet, so the API has not been called with curl.
 - Postgres restarts are simulated by killing connections, not by restarting the server process.
 
 ## Constraints
