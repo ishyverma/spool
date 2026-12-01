@@ -1,6 +1,6 @@
 import { Code, ConnectError, type Interceptor } from "@connectrpc/connect";
 import type { Logger } from "pino";
-import { OverloadedError, SpoolError } from "../domain/errors.js";
+import { DatabaseUnavailableError, OverloadedError, SpoolError } from "../domain/errors.js";
 
 const wireCodes: Readonly<Record<string, Code>> = {
   INVALID_ARGUMENT: Code.InvalidArgument,
@@ -21,6 +21,11 @@ export function errorBoundary(logger: Logger): Interceptor {
       return await next(request);
     } catch (error) {
       if (error instanceof ConnectError) throw error;
+      if (error instanceof DatabaseUnavailableError) {
+        // An outage, not a bug: a warning, and a code clients know to retry.
+        logger.warn({ err: error, procedure: request.method.name }, "database unavailable");
+        throw new ConnectError(error.message, Code.Unavailable);
+      }
       if (error instanceof OverloadedError) {
         // Connect sends this as HTTP 429; the header tells plain HTTP clients when to retry.
         throw new ConnectError(error.message, Code.ResourceExhausted, {

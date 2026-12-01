@@ -1,5 +1,6 @@
 pnpm-lock.yaml
 LICENSE
 /*.md
+!/README.md
 engine/drizzle/
 proto/gen/

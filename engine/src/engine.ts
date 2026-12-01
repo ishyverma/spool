@@ -16,7 +16,12 @@ export interface Engine {
 
 export async function startEngine(config: Config, logger: Logger): Promise<Engine> {
   await applyMigrations(config.databaseUrl);
-  const sql = postgres(config.databaseUrl, { onnotice: () => undefined });
+  const sql = postgres(config.databaseUrl, {
+    max: config.dbPoolSize,
+    onnotice: () => undefined,
+    // Names the engine's sessions in pg_stat_activity for operators.
+    connection: { application_name: "spool-engine" },
+  });
   const admission = new AdmissionControl(config);
 
   try {

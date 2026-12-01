@@ -22,6 +22,8 @@ const environment = z.object({
   /** Triggers are shed with 429 once this many tasks are queued or running. */
   SPOOL_MAX_QUEUE_DEPTH: integer(1, 100_000_000, 100_000),
   SPOOL_RETRY_AFTER_SECONDS: integer(1, 3600, 2),
+  /** Postgres connections per engine process; bounded so replicas cannot exhaust Postgres. */
+  SPOOL_DB_POOL_SIZE: integer(1, 1000, 10),
   SPOOL_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).prefault("info"),
 });
 
@@ -32,6 +34,7 @@ export interface Config {
   readonly port: number;
   readonly maxQueueDepth: number;
   readonly retryAfterSeconds: number;
+  readonly dbPoolSize: number;
   readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
 }
 
@@ -66,6 +69,7 @@ export function loadConfig(env: Environment): Config {
     port: values.SPOOL_PORT,
     maxQueueDepth: values.SPOOL_MAX_QUEUE_DEPTH,
     retryAfterSeconds: values.SPOOL_RETRY_AFTER_SECONDS,
+    dbPoolSize: values.SPOOL_DB_POOL_SIZE,
     logLevel: values.SPOOL_LOG_LEVEL,
   };
 }

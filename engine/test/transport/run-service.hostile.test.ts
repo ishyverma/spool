@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import http2 from "node:http2";
 import { create, fromJson, toBinary, type JsonValue as ProtoJson } from "@bufbuild/protobuf";
 import { ListValueSchema, StructSchema, ValueSchema, type Value } from "@bufbuild/protobuf/wkt";
-import { Code, ConnectError, type Client } from "@connectrpc/connect";
-import { RunService, type TriggerRunRequest } from "@spool/proto/spool/v1/runs_pb";
+import { Code, type Client } from "@connectrpc/connect";
+import { RunService } from "@spool/proto/spool/v1/runs_pb";
 import fc from "fast-check";
 import { pino } from "pino";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -11,6 +11,7 @@ import { TriggerRunRequestSchema } from "@spool/proto/spool/v1/runs_pb";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { RunningServer } from "../../src/transport/server.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
+import { outcomeOf } from "../support/errors.js";
 import { runClient, startTestServer, TEST_API_KEY } from "../support/server.js";
 import { waitFor } from "../support/wait.js";
 
@@ -43,16 +44,6 @@ afterAll(async () => {
 const value = (input: ProtoJson): Value => fromJson(ValueSchema, input);
 const number = (n: number): Value =>
   create(ValueSchema, { kind: { case: "numberValue", value: n } });
-
-async function outcome(call: Promise<unknown>): Promise<Code | "ok"> {
-  try {
-    await call;
-    return "ok";
-  } catch (error) {
-    if (error instanceof ConnectError) return error.code;
-    throw error;
-  }
-}
 
 async function runCount(tenantId: string): Promise<number> {
   const [row] = await db.sql<{ count: number }[]>`
@@ -131,14 +122,14 @@ describe("hostile TriggerRun requests are client errors, never server errors", (
   it.each(cases)("rejects %s as INVALID_ARGUMENT over binary", async (_case, build) => {
     const tenant = tenantId();
 
-    expect(await outcome(binary.triggerRun(build(tenant)))).toBe(Code.InvalidArgument);
+    expect(await outcomeOf(binary.triggerRun(build(tenant)))).toBe(Code.InvalidArgument);
     expect(errorLogs).toEqual([]);
     expect(await runCount(tenant)).toBe(0);
   });
 
   it("rejects an unpaired surrogate in the tenant over JSON", async () => {
     expect(
-      await outcome(json.triggerRun({ tenantId: "\ud800", workflow: "w", input: number(1) })),
+      await outcomeOf(json.triggerRun({ tenantId: "\ud800", workflow: "w", input: number(1) })),
     ).toBe(Code.InvalidArgument);
     expect(errorLogs).toEqual([]);
   });
@@ -146,7 +137,7 @@ describe("hostile TriggerRun requests are client errors, never server errors", (
   it("rejects a body over 1 MiB before parsing it", async () => {
     const request = { tenantId: "t", workflow: "w", input: value("x".repeat(2_000_000)) };
 
-    expect(await outcome(binary.triggerRun(request))).toBe(Code.ResourceExhausted);
+    expect(await outcomeOf(binary.triggerRun(request))).toBe(Code.ResourceExhausted);
   });
 
   it.each([
@@ -170,7 +161,7 @@ describe("hostile TriggerRun requests are client errors, never server errors", (
       ...overrides,
     };
 
-    expect(await outcome(binary.triggerRun(request))).toBe("ok");
+    expect(await outcomeOf(binary.triggerRun(request))).toBe("ok");
   });
 });
 
@@ -235,11 +226,13 @@ describe("TriggerRun fuzzing", () => {
         async (tenantId, workflow, idempotencyKey, input) => {
           let request: Request;
           try {
+            // fast-check's JsonValue only produces JSON values, the same set protobuf's
+            // JsonValue describes; the two libraries just declare it differently.
             request = { tenantId, workflow, idempotencyKey, input: value(input as ProtoJson) };
           } catch {
             return; // Not representable as a protobuf Value at all; nothing to send.
           }
-          const result = await outcome(binary.triggerRun(request));
+          const result = await outcomeOf(binary.triggerRun(request));
 
           expect(["ok", Code.InvalidArgument, Code.AlreadyExists]).toContain(result);
           expect(errorLogs).toEqual([]);
@@ -349,5 +342,3 @@ async function raw(headers: http2.OutgoingHttpHeaders, body: string | Uint8Array
     session.close();
   }
 }
-
-export type { TriggerRunRequest };

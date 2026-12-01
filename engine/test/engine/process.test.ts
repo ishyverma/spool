@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
-import { Code, ConnectError } from "@connectrpc/connect";
+import { Code } from "@connectrpc/connect";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
+import { connectErrorOf } from "../support/errors.js";
 import { spawnEngine } from "../support/engine-process.js";
 import { runClient, TEST_API_KEY } from "../support/server.js";
 import { waitFor } from "../support/wait.js";
@@ -36,19 +37,47 @@ describe("engine process", () => {
     const url = await engine.listening();
 
     const created = await runClient(url).triggerRun({ tenantId: "t", workflow: "w", input });
-    const denied = await runClient(url, { apiKey: null })
-      .triggerRun({ tenantId: "t", workflow: "w", input })
-      .catch((error: unknown) => error);
+    const denied = await connectErrorOf(
+      runClient(url, { apiKey: null }).triggerRun({ tenantId: "t", workflow: "w", input }),
+    );
     engine.child.kill("SIGTERM");
 
     expect(created.created).toBe(true);
-    expect(denied).toBeInstanceOf(ConnectError);
-    expect((denied as ConnectError).code).toBe(Code.Unauthenticated);
+    expect(denied.code).toBe(Code.Unauthenticated);
     // Exiting on its own proves every timer, socket and pool was closed.
     expect(await engine.exited).toBe(0);
     expect(engine.logs.map((log) => log.msg)).toEqual(
       expect.arrayContaining(["listening", "shutting down", "stopped"]),
     );
+  });
+
+  it("never opens more database connections than SPOOL_DB_POOL_SIZE", async () => {
+    const engine = spawnEngine({ ...env(), SPOOL_DB_POOL_SIZE: "2" });
+    const url = await engine.listening();
+    const client = runClient(url);
+    let peak = 0;
+    const sample = async () => {
+      const [row] = await db.sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM pg_stat_activity
+        WHERE datname = current_database() AND application_name = 'spool-engine'`;
+      peak = Math.max(peak, row?.count ?? 0);
+    };
+
+    try {
+      await Promise.all([
+        ...Array.from({ length: 50 }, (_, n) =>
+          client.triggerRun({ tenantId: "pool", workflow: "w", idempotencyKey: String(n), input }),
+        ),
+        ...Array.from({ length: 20 }, sample),
+      ]);
+      await sample();
+
+      expect(peak).toBeGreaterThan(0);
+      expect(peak).toBeLessThanOrEqual(2);
+    } finally {
+      engine.child.kill("SIGTERM");
+      await engine.exited;
+    }
   });
 
   it("finishes a request in flight before exiting on SIGTERM", async () => {

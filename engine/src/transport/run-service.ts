@@ -2,6 +2,7 @@ import { toJson } from "@bufbuild/protobuf";
 import { ValueSchema, type Value } from "@bufbuild/protobuf/wkt";
 import type { ConnectRouter } from "@connectrpc/connect";
 import { RunService, type TriggerRunRequest } from "@spool/proto/spool/v1/runs_pb";
+import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import { InvalidArgumentError } from "../domain/errors.js";
@@ -64,13 +65,25 @@ function parseTriggerRun(request: TriggerRunRequest): TriggerRunCommand {
 export interface RunServiceDeps {
   readonly sql: Sql;
   readonly admission: AdmissionControl;
+  readonly logger: Logger;
 }
 
 export function registerRunService(router: ConnectRouter, deps: RunServiceDeps): void {
   router.service(RunService, {
     async triggerRun(request) {
       deps.admission.check();
-      const result = await triggerRun(deps.sql, parseTriggerRun(request));
+      const command = parseTriggerRun(request);
+      const result = await triggerRun(deps.sql, command);
+      // Identifiers only: payloads are not logged by default.
+      deps.logger.debug(
+        {
+          runId: result.runId,
+          tenantId: command.tenantId,
+          workflow: command.workflow,
+          created: result.created,
+        },
+        "run triggered",
+      );
       return { runId: result.runId, created: result.created };
     },
   });

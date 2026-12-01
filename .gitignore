@@ -5,3 +5,6 @@ coverage/
 .env.*
 *.log
 .DS_Store
+
+# Private notes, kept local
+UNDERSTANDING.md

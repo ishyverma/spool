@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import http2 from "node:http2";
 import { create } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
-import { Code, ConnectError } from "@connectrpc/connect";
+import { Code } from "@connectrpc/connect";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startQueueDepthMonitor, type QueueDepthMonitor } from "../../src/loops/queue-depth.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import type { RunningServer } from "../../src/transport/server.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
+import { connectErrorOf, outcomeOf } from "../support/errors.js";
 import { runClient, startTestServer, TEST_API_KEY } from "../support/server.js";
 
 const RETRY_AFTER = 7;
@@ -45,16 +46,6 @@ afterAll(async () => {
 
 const input = create(ValueSchema, { kind: { case: "numberValue", value: 1 } });
 
-async function codeOf(call: Promise<unknown>): Promise<Code | "ok"> {
-  try {
-    await call;
-    return "ok";
-  } catch (error) {
-    if (error instanceof ConnectError) return error.code;
-    throw error;
-  }
-}
-
 async function runCount(tenantId: string): Promise<number> {
   const [row] = await db.sql<{ count: number }[]>`
     SELECT count(*)::int AS count FROM runs WHERE tenant_id = ${tenantId}`;
@@ -89,7 +80,7 @@ async function rawTrigger(headers: http2.OutgoingHttpHeaders) {
 describe("API key", () => {
   it("accepts the configured key", async () => {
     expect(
-      await codeOf(runClient(server.url).triggerRun({ tenantId: "t", workflow: "w", input })),
+      await outcomeOf(runClient(server.url).triggerRun({ tenantId: "t", workflow: "w", input })),
     ).toBe("ok");
   });
 
@@ -102,7 +93,7 @@ describe("API key", () => {
   ])("rejects %s as UNAUTHENTICATED and does nothing", async (_case, apiKey) => {
     const tenantId = `t-${randomUUID()}`;
 
-    const code = await codeOf(
+    const code = await outcomeOf(
       runClient(server.url, { apiKey }).triggerRun({ tenantId, workflow: "w", input }),
     );
 
@@ -134,7 +125,7 @@ describe("load shedding", () => {
     await fillQueue(MAX_DEPTH - 1);
 
     expect(
-      await codeOf(runClient(server.url).triggerRun({ tenantId: "t", workflow: "w", input })),
+      await outcomeOf(runClient(server.url).triggerRun({ tenantId: "t", workflow: "w", input })),
     ).toBe("ok");
   });
 
@@ -142,16 +133,12 @@ describe("load shedding", () => {
     await fillQueue(MAX_DEPTH);
     const tenantId = `t-${randomUUID()}`;
 
-    const error = await runClient(server.url)
-      .triggerRun({ tenantId, workflow: "w", input })
-      .then(
-        () => undefined,
-        (reason: unknown) => reason,
-      );
+    const error = await connectErrorOf(
+      runClient(server.url).triggerRun({ tenantId, workflow: "w", input }),
+    );
 
-    expect(error).toBeInstanceOf(ConnectError);
-    expect((error as ConnectError).code).toBe(Code.ResourceExhausted);
-    expect((error as ConnectError).metadata.get("retry-after")).toBe(String(RETRY_AFTER));
+    expect(error.code).toBe(Code.ResourceExhausted);
+    expect(error.metadata.get("retry-after")).toBe(String(RETRY_AFTER));
     expect(await runCount(tenantId)).toBe(0);
     expect(errorLogs).toEqual([]);
   });
@@ -171,7 +158,7 @@ describe("load shedding", () => {
     await monitor.refresh();
 
     expect(
-      await codeOf(runClient(server.url).triggerRun({ tenantId: "t", workflow: "w", input })),
+      await outcomeOf(runClient(server.url).triggerRun({ tenantId: "t", workflow: "w", input })),
     ).toBe("ok");
   });
 

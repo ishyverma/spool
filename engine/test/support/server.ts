@@ -12,6 +12,7 @@ export interface TestServerOptions {
   readonly logger?: Logger;
   readonly admission?: AdmissionControl;
   readonly drainTimeoutMs?: number;
+  readonly protocolDetectTimeoutMs?: number;
 }
 
 export function startTestServer(
@@ -27,6 +28,9 @@ export function startTestServer(
     host: "127.0.0.1",
     port: 0,
     ...(options.drainTimeoutMs === undefined ? {} : { drainTimeoutMs: options.drainTimeoutMs }),
+    ...(options.protocolDetectTimeoutMs === undefined
+      ? {}
+      : { protocolDetectTimeoutMs: options.protocolDetectTimeoutMs }),
   });
 }
 

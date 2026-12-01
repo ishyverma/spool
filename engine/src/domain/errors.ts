@@ -33,3 +33,14 @@ export class OverloadedError extends SpoolError {
     super("too much work is queued; retry later");
   }
 }
+
+/** The database could not be reached or dropped the connection; retrying may succeed. */
+export class DatabaseUnavailableError extends SpoolError {
+  override readonly name = "DatabaseUnavailableError";
+  override readonly code = "DATABASE_UNAVAILABLE";
+  override readonly retryable = true;
+
+  constructor(options: { readonly cause: unknown }) {
+    super("the database is unavailable; retry later", options);
+  }
+}

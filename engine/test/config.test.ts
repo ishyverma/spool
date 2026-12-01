@@ -23,6 +23,7 @@ describe("loadConfig", () => {
       port: 7070,
       maxQueueDepth: 100_000,
       retryAfterSeconds: 2,
+      dbPoolSize: 10,
       logLevel: "info",
     });
   });
@@ -34,6 +35,7 @@ describe("loadConfig", () => {
       SPOOL_PORT: "0",
       SPOOL_MAX_QUEUE_DEPTH: "5",
       SPOOL_RETRY_AFTER_SECONDS: "30",
+      SPOOL_DB_POOL_SIZE: "4",
       SPOOL_LOG_LEVEL: "debug",
     });
 
@@ -42,6 +44,7 @@ describe("loadConfig", () => {
       port: 0,
       maxQueueDepth: 5,
       retryAfterSeconds: 30,
+      dbPoolSize: 4,
       logLevel: "debug",
     });
   });
@@ -66,6 +69,7 @@ describe("loadConfig", () => {
     ["SPOOL_MAX_QUEUE_DEPTH", { SPOOL_MAX_QUEUE_DEPTH: "0" }],
     ["SPOOL_RETRY_AFTER_SECONDS", { SPOOL_RETRY_AFTER_SECONDS: "1.5" }],
     ["SPOOL_LOG_LEVEL", { SPOOL_LOG_LEVEL: "verbose" }],
+    ["SPOOL_DB_POOL_SIZE", { SPOOL_DB_POOL_SIZE: "0" }],
   ])("refuses to start on a bad %s", (variable, overrides) => {
     const error = loadFailure({ ...valid, ...overrides });
 
