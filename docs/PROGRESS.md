@@ -7,6 +7,7 @@
 
 - M1 step 1: `claimTasks` (batched `SKIP LOCKED` claims with leases on the database clock) and `releaseExpiredLeases`; 32 concurrent claimers over 2,000 tasks and 8 concurrent reapers; plans in `docs/QUERY_PLANS.md`.
 - M1 step 2: `RunService.TriggerRun` over ConnectRPC (HTTP/2), Zod validation, typed errors, and a service that writes the idempotency key, run and task in one transaction. 100 concurrent triggers with one key create one run.
+- Hardening: property-based, hostile-input, fuzz and chaos tests for everything above (`docs/TESTING.md`). Found and fixed: 8 kinds of client input answered as INTERNAL, JSON `null` rejected, and a driver that could crash or break transactions when a connection drops (D31).
 
 ## Next
 
@@ -18,8 +19,7 @@
 - Claiming has not been measured for throughput; plans were taken at 20,000 tasks only.
 - Nothing calls the reaper on a timer yet (M2).
 - The engine cannot be started as a process yet, so the API has not been called with curl.
-- Graceful close is tested with an idle client only, not with a request in flight.
-- Once, while a mutation was applied, an unrelated schema test failed; it has not recurred in 5 normal runs.
+- Postgres restarts are simulated by killing connections, not by restarting the server process.
 
 ## Constraints
 

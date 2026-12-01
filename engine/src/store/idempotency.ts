@@ -1,4 +1,5 @@
 import type { JsonValue } from "../domain/json.js";
+import { jsonb } from "./json.js";
 import type { Queryable } from "./transaction.js";
 
 export interface IdempotencyKey {
@@ -24,7 +25,7 @@ export async function claimIdempotencyKey(
   tx: Queryable,
   { tenantId, workflow, key, input }: IdempotencyKey,
 ): Promise<KeyClaim> {
-  const inputHash = tx`sha256(convert_to(${tx.json(input)}::jsonb::text, 'UTF8'))`;
+  const inputHash = tx`sha256(convert_to(${jsonb(input)}::text::jsonb::text, 'UTF8'))`;
 
   const [claimed] = await tx<{ runId: string }[]>`
     INSERT INTO idempotency_keys (tenant_id, workflow, key, run_id, input_hash)
