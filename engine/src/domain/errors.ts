@@ -1,0 +1,24 @@
+/**
+ * Errors with a stable code that callers may act on. `retryable` says whether the same
+ * request can succeed later; it drives retry behaviour.
+ */
+export abstract class SpoolError extends Error {
+  abstract readonly code: string;
+  abstract readonly retryable: boolean;
+}
+
+export class InvalidArgumentError extends SpoolError {
+  override readonly name = "InvalidArgumentError";
+  override readonly code = "INVALID_ARGUMENT";
+  override readonly retryable = false;
+}
+
+export class IdempotencyConflictError extends SpoolError {
+  override readonly name = "IdempotencyConflictError";
+  override readonly code = "IDEMPOTENCY_CONFLICT";
+  override readonly retryable = false;
+
+  constructor() {
+    super("idempotency key was already used with different input");
+  }
+}

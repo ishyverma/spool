@@ -8,7 +8,7 @@
   },
   "packageManager": "pnpm@12.9.1",
   "scripts": {
-    "lint": "eslint --max-warnings 0 . && prettier --check .",
+    "lint": "eslint --max-warnings 0 . && prettier --check . && pnpm --filter @spool/proto lint",
     "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r typecheck",
     "test": "vitest run",
     "format": "prettier --write ."

@@ -4,7 +4,7 @@ export SPOOL_PG_PORT DATABASE_URL
 
 COMPOSE = docker compose -f deploy/compose.yaml
 
-.PHONY: install up down migrate generate lint typecheck test
+.PHONY: install up down migrate generate proto check-generated lint typecheck test
 
 install:
 	pnpm install --frozen-lockfile
@@ -21,6 +21,13 @@ migrate:
 
 generate:
 	pnpm --filter @spool/engine db:generate
+
+proto:
+	pnpm --filter @spool/proto generate
+
+# Fails when committed generated code differs from what the sources produce.
+check-generated: proto
+	git diff --exit-code -- proto/gen
 
 lint:
 	pnpm lint
