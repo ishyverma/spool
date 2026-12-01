@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "../src/config.js";
+import { ConfigError, loadConfig, loadDatabaseUrl } from "../src/config.js";
 
 const KEY = "k".repeat(32);
 const valid = { DATABASE_URL: "postgres://spool:pw@localhost:5432/spool", SPOOL_API_KEY: KEY };
@@ -71,6 +71,11 @@ describe("loadConfig", () => {
 
     expect(error.code).toBe("INVALID_CONFIG");
     expect(error.message).toContain(variable);
+  });
+
+  it("loads just the database URL for tools, without engine settings", () => {
+    expect(loadDatabaseUrl({ DATABASE_URL: valid.DATABASE_URL })).toBe(valid.DATABASE_URL);
+    expect(() => loadDatabaseUrl({ DATABASE_URL: "mysql://localhost/spool" })).toThrow(ConfigError);
   });
 
   it("never echoes rejected values, which may hold secrets", () => {
