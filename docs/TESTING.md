@@ -1,16 +1,19 @@
 # Testing
 
-Every test runs against a real PostgreSQL 18 in a container (Testcontainers); nothing mocks the database. `make test` builds the engine and runs everything, about 8 s on a laptop after the image is pulled.
+Every test runs against a real PostgreSQL 18 in a container (Testcontainers); nothing mocks the database. `make test` builds the engine and runs everything in about 10 s on a laptop once the image is pulled. `make chaos` runs only the fault-injection tests.
 
 ## Layers
 
-| Layer      | Files                             | What it proves                                                                                                                                             |
-| ---------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pure logic | `engine/test/domain/`             | JSON payload rules, property-based with fast-check (1,000 generated cases per run)                                                                         |
-| Store      | `engine/test/store/*.test.ts`     | Constraints, indexes, claim and reaper queries, 32 concurrent claimers                                                                                     |
-| Service    | `engine/test/services/*.test.ts`  | Trigger transaction, idempotency races, a failure injected between writes                                                                                  |
-| Transport  | `engine/test/transport/*.test.ts` | The API over real HTTP/2: validation, error mapping, hostile and malformed requests, fuzzing, 1,000 concurrent requests, shutdown with a request in flight |
-| Chaos      | `*.stress.test.ts`                | Invariants while database connections are killed at random                                                                                                 |
+| Layer      | Files                                               | What it proves                                                                                                                                                                                                                                                                                         |
+| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Pure logic | `engine/test/domain/`, `transport/protocol.test.ts` | JSON payload rules and HTTP version detection, property-based with fast-check                                                                                                                                                                                                                          |
+| Config     | `engine/test/config.test.ts`                        | Every setting, its default and its rejection rules; secrets never echoed                                                                                                                                                                                                                               |
+| Store      | `engine/test/store/`                                | Constraints, indexes, claim and reaper queries with 32 concurrent claimers, outage classification                                                                                                                                                                                                      |
+| Service    | `engine/test/services/`                             | Trigger transaction, idempotency races, a failure injected between writes                                                                                                                                                                                                                              |
+| Transport  | `engine/test/transport/`                            | The API over real connections: Connect over HTTP/1.1 and HTTP/2, gRPC, gRPC-Web and plain `fetch` on one port; auth; load shedding with 429; validation and error mapping; hostile, malformed and fuzzed requests; 1,000 concurrent requests; shutdown with requests in flight over both HTTP versions |
+| Loops      | `engine/test/loops/`                                | Background loops measure, survive failures and stop promptly                                                                                                                                                                                                                                           |
+| Process    | `engine/test/engine/`                               | The compiled engine as a real process: bad config, auth, pool bound, SIGTERM with a request in flight, clean exit with no leaked timers or sockets, and `make migrate` with only `DATABASE_URL`                                                                                                        |
+| Chaos      | `*.stress.test.ts`                                  | Invariants while database connections are killed at random                                                                                                                                                                                                                                             |
 
 ## Chaos tests
 
@@ -22,6 +25,7 @@ Every test runs against a real PostgreSQL 18 in a container (Testcontainers); no
 | Churn with killed connections       | Same                              | No token is held twice; no task is left with a half-set lease                                                                            |
 | 200 retried triggers, one key       | 8 (idempotency)                   | One run, one task, one key                                                                                                               |
 | 300 retried triggers, distinct keys | 3 (atomicity), 8                  | Exactly 300 runs, none lost or duplicated, no key without its run and task                                                               |
+| API during connection loss          | 5, 8                              | 200 keyed triggers over HTTP: every failure is `UNAVAILABLE`, nothing is logged as an error, and retries give exactly 200 runs           |
 | Clock skew                          | 7 (database clock)                | A year of engine clock skew does not change lease expiry                                                                                 |
 
 ## Proving the tests
@@ -30,4 +34,4 @@ Each mechanism was removed in turn and the suite run to confirm a test fails. Wh
 
 ## Flakiness
 
-Before merging this suite: 20 consecutive full runs and 5 runs in shuffled order under extra CPU load, all passing with no unhandled errors. Tests poll with deadlines instead of sleeping; the only timer paces the fault injector. `testTimeout` is 60 s so a slow CI runner does not cause false failures, while a hang still fails.
+Tests poll with deadlines instead of sleeping; the only timer paces the fault injector. `testTimeout` is 60 s so a slow CI runner does not cause false failures, while a hang still fails. Before each merge the full suite is run repeatedly, including in shuffled order under extra CPU load.

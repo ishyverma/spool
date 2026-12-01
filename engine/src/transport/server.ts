@@ -1,14 +1,19 @@
+import http from "node:http";
 import http2 from "node:http2";
-import type { Socket } from "node:net";
+import net, { type Socket } from "node:net";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import type { AdmissionControl } from "../services/admission.js";
 import { requireApiKey } from "./auth.js";
 import { errorBoundary } from "./errors.js";
+import { detectProtocol } from "./protocol.js";
 import { MAX_INPUT_BYTES, registerRunService } from "./run-service.js";
 
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
+const DEFAULT_PROTOCOL_DETECT_TIMEOUT_MS = 10_000;
+/** A connection with no traffic for this long is closed (slow or abandoned clients). */
+const IDLE_TIMEOUT_MS = 60_000;
 
 /** Bounds what one request can make the server buffer; leaves room above the input cap. */
 const MAX_REQUEST_BYTES = MAX_INPUT_BYTES * 4;
@@ -22,8 +27,10 @@ export interface ServerOptions {
   readonly host: string;
   /** 0 picks a free port. */
   readonly port: number;
-  /** How long close() waits for open streams before cutting the connections. */
+  /** How long close() waits for open requests before cutting the connections. */
   readonly drainTimeoutMs?: number;
+  /** How long a new connection may stay silent before it is dropped. */
+  readonly protocolDetectTimeoutMs?: number;
 }
 
 export interface RunningServer {
@@ -37,13 +44,19 @@ export interface RunningServer {
 }
 
 /**
- * Serves the API over cleartext HTTP/2, which gRPC and bidirectional streams need. curl
- * reaches it with `--http2-prior-knowledge`.
+ * Serves the API on one cleartext port for every client: HTTP/1.1 (curl, fetch, webhook
+ * senders) and HTTP/2 (gRPC and the bidirectional worker streams). Node only negotiates
+ * both on one port with TLS, so the first bytes of each connection pick the server, the
+ * same approach as Go's h2c handler.
  */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
   const handler = connectNodeAdapter({
     routes: (router) => {
-      registerRunService(router, { sql: options.sql, admission: options.admission });
+      registerRunService(router, {
+        sql: options.sql,
+        admission: options.admission,
+        logger: options.logger,
+      });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.
     interceptors: [errorBoundary(options.logger), requireApiKey(options.apiKey)],
@@ -51,23 +64,32 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     // Proto3 JSON omits false, 0 and "" by default; curl users would see `created` vanish.
     jsonOptions: { alwaysEmitImplicit: true },
   });
-  const server = http2.createServer(handler);
-  // Sockets, not HTTP/2 sessions: on Node 24, destroying a session after server.close()
-  // does not release its connection, while destroying the socket does.
+
+  // Neither listens: the front server hands each connection to one of them.
+  const http1 = http.createServer(handler);
+  http1.setTimeout(IDLE_TIMEOUT_MS);
+  const drainHttp1 = trackHttp1Requests(http1);
+  const http2Server = http2.createServer(handler);
+  http2Server.setTimeout(IDLE_TIMEOUT_MS);
+
+  // Sockets, not HTTP/2 sessions: on Node 24, destroying a session after close() does
+  // not release its connection, while destroying the socket does.
   const sockets = new Set<Socket>();
-  server.on("connection", (socket: Socket) => {
+  const detectTimeoutMs = options.protocolDetectTimeoutMs ?? DEFAULT_PROTOCOL_DETECT_TIMEOUT_MS;
+  const front = net.createServer((socket) => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
+    route(socket, detectTimeoutMs, http1, http2Server);
   });
 
   await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(options.port, options.host, () => {
-      server.off("error", reject);
+    front.once("error", reject);
+    front.listen(options.port, options.host, () => {
+      front.off("error", reject);
       resolve();
     });
   });
-  const address = server.address();
+  const address = front.address();
   if (address === null || typeof address === "string") {
     throw new Error("server is not listening on a TCP port");
   }
@@ -79,11 +101,86 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         const cutoff = setTimeout(() => {
           for (const socket of sockets) socket.destroy();
         }, options.drainTimeoutMs ?? DEFAULT_DRAIN_TIMEOUT_MS);
-        server.close((error) => {
+        front.close((error) => {
           clearTimeout(cutoff);
           if (error === undefined) resolve();
           else reject(error);
         });
+        drainHttp1();
+        // Never listened, so only its session shutdown matters: idle sessions close now,
+        // busy ones after their streams finish.
+        http2Server.close();
       }),
   };
+}
+
+/**
+ * Counts in-flight requests per HTTP/1.1 connection. Node's closeIdleConnections() relies
+ * on tracking that starts in listen(), which this server never calls, so it does nothing
+ * here. Returns the drain step: close idle connections now, and every other one as soon
+ * as its last response is sent, telling the client with `Connection: close`.
+ */
+function trackHttp1Requests(http1: http.Server): () => void {
+  const pending = new Map<Socket, Set<http.ServerResponse>>();
+  let draining = false;
+  const closeWhenDone = (response: http.ServerResponse) => {
+    if (!response.headersSent) response.setHeader("connection", "close");
+  };
+  http1.on("connection", (socket: Socket) => {
+    pending.set(socket, new Set());
+    socket.once("close", () => pending.delete(socket));
+  });
+  http1.on("request", (request: http.IncomingMessage, response: http.ServerResponse) => {
+    const socket = request.socket;
+    const responses = pending.get(socket) ?? new Set();
+    pending.set(socket, responses);
+    responses.add(response);
+    if (draining) closeWhenDone(response);
+    response.once("close", () => {
+      responses.delete(response);
+      if (draining && responses.size === 0) socket.end();
+    });
+  });
+  return () => {
+    draining = true;
+    for (const [socket, responses] of pending) {
+      if (responses.size === 0) socket.end();
+      else for (const response of responses) closeWhenDone(response);
+    }
+  };
+}
+
+/** Reads until the first bytes identify the protocol, then hands the socket over intact. */
+function route(
+  socket: Socket,
+  detectTimeoutMs: number,
+  http1: http.Server,
+  http2Server: http2.Http2Server,
+): void {
+  let seen = Buffer.alloc(0);
+  const onError = () => {
+    socket.destroy();
+  };
+  const onTimeout = () => {
+    socket.destroy();
+  };
+  const onReadable = () => {
+    for (let chunk: unknown = socket.read(); chunk !== null; chunk = socket.read()) {
+      if (chunk instanceof Buffer) seen = Buffer.concat([seen, chunk]);
+    }
+    const protocol = detectProtocol(seen);
+    if (protocol === "undecided") return;
+
+    socket.off("readable", onReadable);
+    socket.off("error", onError);
+    socket.off("timeout", onTimeout);
+    socket.setTimeout(0);
+    // Put the bytes back so the chosen server reads the connection from its first byte.
+    socket.unshift(seen);
+    (protocol === "http2" ? http2Server : http1).emit("connection", socket);
+  };
+  socket.setTimeout(detectTimeoutMs);
+  socket.on("timeout", onTimeout);
+  socket.on("error", onError);
+  socket.on("readable", onReadable);
 }

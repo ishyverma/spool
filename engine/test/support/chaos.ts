@@ -1,5 +1,6 @@
 import { setTimeout as pause } from "node:timers/promises";
 import postgres from "postgres";
+import { DatabaseUnavailableError } from "../../src/domain/errors.js";
 
 /** Errors a client sees when Postgres drops its connection, and nothing else. */
 const CONNECTION_LOSS = new Set([
@@ -14,6 +15,8 @@ const CONNECTION_LOSS = new Set([
 ]);
 
 export function isConnectionLoss(error: unknown): boolean {
+  // Services report a lost connection as this typed error; store calls surface it raw.
+  if (error instanceof DatabaseUnavailableError) return true;
   return (
     error instanceof Error &&
     "code" in error &&

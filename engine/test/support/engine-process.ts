@@ -14,6 +14,10 @@ export interface EngineProcess {
   listening(): Promise<string>;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** Runs the built engine (`dist/main.js`, compiled by the test global setup). */
 export function spawnEngine(env: Record<string, string>): EngineProcess {
   const child = spawn(process.execPath, [entry], {
@@ -28,8 +32,11 @@ export function spawnEngine(env: Record<string, string>): EngineProcess {
     stdout += chunk;
     const lines = stdout.split("\n");
     stdout = lines.pop() ?? "";
-    for (const line of lines)
-      if (line.trim() !== "") logs.push(JSON.parse(line) as Record<string, unknown>);
+    for (const line of lines) {
+      if (line.trim() === "") continue;
+      const parsed: unknown = JSON.parse(line);
+      if (isRecord(parsed)) logs.push(parsed);
+    }
   });
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk: string) => {

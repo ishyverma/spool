@@ -1,0 +1,58 @@
+# FAQ
+
+Honest answers to the hard questions. Where an answer depends on a measurement that has not been made yet, it says so; numbers appear here only after a reproducible benchmark run.
+
+## Is it exactly-once?
+
+No. Nothing that talks over a network can be. Spool gives at-least-once execution with effectively-once effects:
+
+- A run is created at most once per idempotency key, enforced by a primary key in Postgres.
+- A step's result is recorded at most once, enforced by the `(run_id, seq)` primary key.
+- User code gets a stable key per step to pass to external APIs, so a retried charge or email is deduplicated by the API.
+
+What it cannot cover: an external API that accepts no idempotency key. A retry after a lost reply can repeat that effect.
+
+## What happens if a worker pauses for two minutes and then finishes?
+
+Its lease expires, another worker claims the task, and the claim increments `attempt`, the fencing token. The late worker's completion must match its owner, its attempt and a lease that has not expired; it matches nothing and is discarded. Claims, leases and the reaper are built and tested; the fenced completion arrives with the worker protocol (next milestone).
+
+## Why Postgres and not Redis or Kafka?
+
+One transaction can record a result and change the queue, so state and queue never disagree. `FOR UPDATE SKIP LOCKED` lets many engines claim work without blocking each other. Every team already runs Postgres. The cost is a lower write ceiling than a log or an in-memory store; the plan is batching, then sharding by tenant.
+
+## Where does it break first?
+
+Not measured yet. The expected first limit on one node is commit rate (WAL flush per transaction), which is why batching is the first planned optimisation. The answer will come from the benchmark suite, with the metric that shows it.
+
+## How does `SKIP LOCKED` behave under contention?
+
+A claimer passes over rows another transaction has locked instead of waiting. Throughput stays high; the cost is that order is approximately, not strictly, priority-then-age. A test locks one task and shows a claimer takes the next one instead of waiting.
+
+## Why not rely on LISTEN/NOTIFY?
+
+Notifications are lost while a listener is disconnected, `LISTEN` does not work through transaction-mode poolers, and `NOTIFY` takes a global lock at commit. Spool will use it only as a hint to wake up early, with polling as the guarantee.
+
+## What if workflow code changes while runs are in flight?
+
+Each step is checked by name at its sequence number during replay; a mismatch fails loudly instead of returning the wrong stored result. Safe rollouts use a new workflow name or version.
+
+## How do you stop one tenant starving others?
+
+Planned for a later milestone: per-tenant concurrency limits, token-bucket rate limits and claiming round-robin across tenants, proven by a benchmark where one tenant enqueues 100,000 runs.
+
+## What does the API do when it is overloaded or the database is down?
+
+- Too much queued work: `RESOURCE_EXHAUSTED` (HTTP 429) with `Retry-After`. The limit is checked against a queue depth measured each second, so it is soft by up to one second of triggers.
+- Database unreachable: `UNAVAILABLE` (HTTP 503), which clients should retry with the same idempotency key. The trigger may have committed before the connection dropped; the key makes the retry return that run instead of creating a second one. A trigger without a key can be duplicated by such a retry.
+
+## How would you get to 100x?
+
+Batch claims and completions, then shard by `hash(tenant_id)` so a run and all its state live on one shard and no transaction crosses shards. Move large payloads to object storage. Measure before each step.
+
+## How does this compare to Temporal, Inngest, Hatchet or DBOS?
+
+Temporal replays a full event history and requires deterministic workflow code. Spool memoises steps, as Inngest and DBOS do: simpler to write and to run, but step order must be stable. It lacks most of what those projects have: a mature UI, many SDKs, child workflows and production history.
+
+## Why TypeScript for the engine and not Go?
+
+The engine mostly waits on Postgres and the network, and the database is expected to saturate first. That claim still has to be shown with a graph of engine CPU against Postgres CPU. Go would win on per-process overhead and very high stream counts. The engine is stateless, so it scales as one process per core.
