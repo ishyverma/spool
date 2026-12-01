@@ -1,0 +1,41 @@
+# Decisions
+
+Where an entry differs from `AGENT.md` or the PRD, this file wins. All entries dated 2026-12-01 and approved by the project author.
+
+## Toolchain
+
+| #   | Context                                              | Choice                                        | Rejected       | Consequence                                                           |
+| --- | ---------------------------------------------------- | --------------------------------------------- | -------------- | --------------------------------------------------------------------- |
+| D1  | Node 22 reaches end of life 2027-04-30               | Node 24 LTS                                   | 22, 26         | Replaces the fixed "Node.js 22" decision                              |
+| D2  | PostgreSQL 18 is the current major                   | PostgreSQL 18                                 | 17             | Replaces the fixed "PostgreSQL 17" decision; set before any benchmark |
+| D3  | typescript-eslint 8.74 supports TypeScript below 6.1 | TypeScript 6.0.3                              | 7.0            | Type-checked lint rules keep working                                  |
+| D4  | postgres.js 4.0 (2026-10-29) is a recent rewrite     | postgres 3.4.10                               | 4.x            | Revisit before baseline benchmarks                                    |
+| D5  | Drizzle 1.0 is a release candidate                   | drizzle-orm 0.45.4, drizzle-kit 0.31.11       | 1.0 RC         | Migrate later if needed                                               |
+| D6  | Open source, patent grant                            | Apache-2.0                                    | MIT            |                                                                       |
+| D7  | `spool` is taken on npm and PyPI                     | Workspace packages stay private as `@spool/*` | Publishing now | A publish scope must be chosen before release                         |
+
+## Dependencies
+
+| Package                                     | Why                                                |
+| ------------------------------------------- | -------------------------------------------------- |
+| `zod`                                       | Validates every external boundary (fixed decision) |
+| `typescript`, `@types/node`                 | Compiler and Node types                            |
+| `eslint`, `@eslint/js`, `typescript-eslint` | Strict type-checked linting                        |
+| `prettier`, `eslint-config-prettier`        | Formatting without rule conflicts                  |
+| `vitest`                                    | Test runner (fixed decision)                       |
+
+## Design
+
+| #   | Context                                                                   | Choice                                                                                                                    | Consequence                                                        |
+| --- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| D8  | A `failed` row under `PRIMARY KEY (run_id, seq)` blocks the later success | `steps` holds only the final result; append-only `step_attempts` records each failure                                     | Retries are fully visible                                          |
+| D9  | `attempt` was both fencing token and retry count                          | `attempt` fences only; separate per-step failure count; lease expiries are capped                                         | A task that keeps killing workers ends in `failed`                 |
+| D10 | The PRD fencing query ignores expiry                                      | Fencing also requires `lease_expires_at > now()`                                                                          | A late worker is rejected even before the reaper runs              |
+| D11 | No wake time column; early events are lost                                | One waits table with `seq` and wake time; `events` table with retention                                                   | Events may arrive before the wait                                  |
+| D12 | Routing was undefined                                                     | Unregistered workflows are accepted and queued; queue defaults to `default`; claims filter on workflows a worker declares | A trigger never depends on a live worker                           |
+| D13 | Same idempotency key with different input                                 | Conflict error, using a stored input hash                                                                                 | Caller bugs surface                                                |
+| D14 | No authentication in the PRD                                              | One static API key in v1                                                                                                  | Tenants are not isolated from key holders; a documented limitation |
+| D15 | `ctx.parallel` is P2                                                      | Left out of v1 examples                                                                                                   | Steps are strictly sequential                                      |
+| D16 | Replay from a step vs. append-only journal                                | New run that copies earlier steps                                                                                         | New idempotency keys, so later side effects run again              |
+| D17 | Outputs over 256 KB                                                       | Rejected until object storage exists                                                                                      |                                                                    |
+| D18 | M1 needs a worker before the stream protocol                              | Temporary unary claim/complete RPC                                                                                        | Replaced in M2                                                     |
