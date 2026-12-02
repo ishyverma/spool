@@ -92,6 +92,10 @@ export function registerWorkerService(router: ConnectRouter, deps: WorkerService
       try {
         yield* serve(deps, requests, context);
       } catch (error) {
+        // The worker vanished (killed, or its connection dropped) and reading its next
+        // message failed. Nobody is left to answer, and serve() logged the disconnect: a
+        // dying worker is routine, not an engine fault to log as an error.
+        if (context.signal.aborted) return;
         throw toConnectError(error, deps.logger, "Connect");
       }
     },

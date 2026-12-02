@@ -23,6 +23,8 @@ export interface TestServerOptions {
   readonly sql?: Sql;
   readonly drainTimeoutMs?: number;
   readonly protocolDetectTimeoutMs?: number;
+  /** Defaults to a free port; a fixed one lets a test restart the engine at the same address. */
+  readonly port?: number;
 }
 
 export function startTestServer(
@@ -40,7 +42,7 @@ export function startTestServer(
     stopping: options.stopping ?? new AbortController().signal,
     apiKey: TEST_API_KEY,
     host: "127.0.0.1",
-    port: 0,
+    port: options.port ?? 0,
     ...(options.drainTimeoutMs === undefined ? {} : { drainTimeoutMs: options.drainTimeoutMs }),
     ...(options.protocolDetectTimeoutMs === undefined
       ? {}

@@ -14,7 +14,7 @@ What it cannot cover: an external API that accepts no idempotency key. A retry a
 
 ## What happens if a worker pauses for two minutes and then finishes?
 
-Its lease expires, every engine's reaper loop (every 500 ms by default) returns the task to the queue, another worker claims it, and the claim increments `attempt`, the fencing token. The late worker's completion must match its owner, its attempt and a lease that has not expired; it matches nothing, is discarded, and is counted in `spool_fenced_completions_total`. The worker gets `FAILED_PRECONDITION` and drops the task. The check and the run's move to succeeded are one transaction, so a run can never be finished by an older attempt after a newer one has claimed it; a chaos test with 1 ms leases and killed connections shows this with a database-side ledger.
+Its lease expires, every engine's reaper loop (every 500 ms by default) returns the task to the queue, another worker claims it, and the claim increments `attempt`, the fencing token. The late worker's completion must match its owner, its attempt and a lease that has not expired; it matches nothing, is discarded, and is counted in `spool_fenced_completions_total`. The worker gets `FAILED_PRECONDITION` and drops the task. With the SDK it usually stops sooner: its next heartbeat names the lease as lost, the run's `ctx.signal` aborts, and the run stops before its next step. The check and the run's move to succeeded are one transaction, so a run can never be finished by an older attempt after a newer one has claimed it; a chaos test with 1 ms leases and killed connections shows this with a database-side ledger.
 
 ## Why Postgres and not Redis or Kafka?
 
@@ -34,7 +34,7 @@ Notifications are lost while a listener is disconnected, `LISTEN` does not work 
 
 ## What if workflow code changes while runs are in flight?
 
-Each step is checked by name at its sequence number: the engine rejects a report whose name differs from the journal with `STEP_MISMATCH` and logs it as an error, instead of handing stored results to the wrong steps. Safe rollouts use a new workflow name or version.
+Each step is checked by name at its sequence number. The SDK checks while replaying, before running anything, and stops the run with an error log; the engine also rejects a report whose name differs from the journal with `STEP_MISMATCH` and logs it as an error, instead of handing stored results to the wrong steps. Safe rollouts use a new workflow name or version.
 
 ## How do you stop one tenant starving others?
 

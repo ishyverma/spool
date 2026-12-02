@@ -1,3 +1,56 @@
-# sdk-ts
+# @spool/sdk
 
-TypeScript SDK. Empty until M2.
+TypeScript SDK for Spool workers.
+
+```ts
+import { Worker, workflow } from "@spool/sdk";
+
+const research = workflow("research-agent", async (ctx, input: { topic: string }) => {
+  const plan = await ctx.step("plan", () => llm.plan(input.topic));
+  const notes = await ctx.step("search", () => web.search(plan.query, { signal: ctx.signal }));
+  return ctx.step("write", () => llm.write(notes));
+});
+
+const worker = new Worker({
+  url: "http://127.0.0.1:7070",
+  apiKey: process.env.SPOOL_API_KEY!,
+  workflows: [research],
+  concurrency: 10,
+});
+worker.start();
+process.on("SIGTERM", () => void worker.stop());
+```
+
+## How a run executes
+
+A workflow function runs from the top on every attempt. Each `ctx.step(name, fn)` takes the next position in the run:
+
+- If the engine has already recorded a step at that position, the step returns the stored output and `fn` is not called. The name must match, or the run stops with `StepMismatchError`: the code changed while the run was in flight.
+- Otherwise `fn` runs, its output is recorded, and the step returns once the engine has acknowledged it.
+
+So put everything that has an effect or costs money inside a step, keep step names stable, and await each step before starting the next. Outputs are stored as JSON and returned in that form on the first run too, so a `Date` comes back as a string every time.
+
+Execution is at least once: if a worker dies after a step ran but before it was recorded, the next attempt runs it again.
+
+## When things go wrong
+
+| Situation                                         | What the worker does                                                                                     |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| The connection to the engine drops                | Runs keep going; reports wait and are resent on the next connection. Reconnects with full-jitter backoff |
+| The lease is lost (worker stalled, run reclaimed) | `ctx.signal` aborts and the run stops before its next step. Another worker continues it from the journal |
+| A step was renamed or reordered mid-run           | The run stops with an error log before anything runs                                                     |
+| The workflow throws                               | Logged; the lease expires and the run is tried again. Recording failures and retry limits come with M3   |
+| `stop()`                                          | No new work; running runs finish (up to `drainTimeoutMs`, 30 s by default), then the stream closes       |
+
+## Options
+
+| Option           | Default                 | Meaning                                                   |
+| ---------------- | ----------------------- | --------------------------------------------------------- |
+| `url`, `apiKey`  | required                | The engine and its API key; or pass `transport` instead   |
+| `workflows`      | required                | The workflows this worker runs                            |
+| `concurrency`    | 10                      | Runs at once; the engine never sends more                 |
+| `queue`          | `default`               | Queue to take work from                                   |
+| `workerId`       | host, pid and a suffix  | Lease holder name, stable across reconnects               |
+| `logger`         | warnings to the console | Anything with pino's `debug/info/warn/error(fields, msg)` |
+| `backoff`        | 100 ms base, 5 s cap    | Reconnect and resend delays                               |
+| `drainTimeoutMs` | 30000                   | How long `stop()` waits for running runs                  |
