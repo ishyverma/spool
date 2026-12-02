@@ -283,3 +283,93 @@ describe("describe (what the engine keeps of an error)", () => {
     expect(cut.message.isWellFormed()).toBe(true);
   });
 });
+
+describe("ctx.idempotencyKey", () => {
+  it("is the run id and the step's position while the step runs", async () => {
+    const { ctx } = context([{ seq: 0, name: "plan", output: 1 }]);
+    await ctx.step("plan", () => 1);
+
+    const keys = [
+      await ctx.step("charge", () => ctx.idempotencyKey),
+      await ctx.step("email", () => ctx.idempotencyKey),
+    ];
+
+    expect(keys).toEqual(["run-1:1", "run-1:2"]);
+  });
+
+  it("is the same when the step runs again on a later attempt", async () => {
+    const keys: string[] = [];
+    for (const attempt of [1, 2, 3]) {
+      const ctx = new RunContext({
+        runId: "run-7",
+        workflow: "w",
+        attempt,
+        signal: new AbortController().signal,
+        journal: [{ seq: 0, name: "plan", output: 1 }],
+        record: () => Promise.resolve(),
+        recordFailure: () => Promise.resolve(),
+        stop: () => undefined,
+      });
+      await ctx.step("plan", () => 1);
+      await ctx.step("charge", () => keys.push(ctx.idempotencyKey)).catch(() => undefined);
+    }
+
+    expect(keys).toEqual(["run-7:1", "run-7:1", "run-7:1"]);
+  });
+
+  it("is the same after a failed try of the step", async () => {
+    const { ctx } = context([]);
+    const seen: string[] = [];
+
+    await expect(
+      ctx.step("charge", () => {
+        seen.push(ctx.idempotencyKey);
+        throw new Error("timeout after the charge went through");
+      }),
+    ).rejects.toThrow(StepFailedError);
+    const retry = context([]);
+    await retry.ctx.step("charge", () => seen.push(retry.ctx.idempotencyKey));
+
+    expect(seen).toEqual(["run-1:0", "run-1:0"]);
+  });
+
+  it("differs between runs", async () => {
+    const other = new RunContext({
+      runId: "run-2",
+      workflow: "w",
+      attempt: 1,
+      signal: new AbortController().signal,
+      journal: [],
+      record: () => Promise.resolve(),
+      recordFailure: () => Promise.resolve(),
+      stop: () => undefined,
+    });
+    const { ctx } = context([]);
+
+    const keys = [
+      await ctx.step("charge", () => ctx.idempotencyKey),
+      await other.step("charge", () => other.idempotencyKey),
+    ];
+
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it("throws outside a step function, where no step is running", async () => {
+    const { ctx } = context([]);
+
+    expect(() => ctx.idempotencyKey).toThrow("only available inside a step function");
+    await ctx.step("a", () => 1);
+    expect(() => ctx.idempotencyKey).toThrow("only available inside a step function");
+  });
+
+  it("is still the step's key after an await inside the step", async () => {
+    const { ctx } = context([]);
+
+    const key = await ctx.step("slow", async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return ctx.idempotencyKey;
+    });
+
+    expect(key).toBe("run-1:0");
+  });
+});

@@ -8,7 +8,7 @@ No. Nothing that talks over a network can be. Spool gives at-least-once executio
 
 - A run is created at most once per idempotency key, enforced by a primary key in Postgres.
 - A step's result is recorded at most once, enforced by the `(run_id, seq)` primary key.
-- User code gets a stable key per step to pass to external APIs, so a retried charge or email is deduplicated by the API.
+- User code gets a stable key per step, `ctx.idempotencyKey` (`runId:seq`), to pass to external APIs, so a retried charge or email is deduplicated by the API. The kill -9 demo shows it: the interrupted step runs twice, the API sees one key twice and applies it once.
 
 What it cannot cover: an external API that accepts no idempotency key. A retry after a lost reply can repeat that effect.
 

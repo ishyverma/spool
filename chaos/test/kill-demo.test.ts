@@ -26,7 +26,7 @@ describe("the kill -9 demo", () => {
     const failed = result.checks.filter((c) => !c.passed);
     // On failure, the story shows what happened.
     expect(failed, story.join("\n")).toEqual([]);
-    expect(result.checks).toHaveLength(9);
+    expect(result.checks).toHaveLength(10);
     // Lease (1 s) plus the reaper interval and the claim: the PRD's lease + 1 s target, plus
     // the second worker's process start.
     expect(result.recoveryMs).toBeLessThan(5000);

@@ -31,7 +31,14 @@ const logger: Logger = {
 const worker = new Worker({
   url: required("SPOOL_URL"),
   apiKey: required("SPOOL_API_KEY"),
-  workflows: [reportWorkflow(name, Number(required("DEMO_STEP_MS")), emit)],
+  workflows: [
+    reportWorkflow({
+      worker: name,
+      stepMs: Number(required("DEMO_STEP_MS")),
+      apiUrl: required("DEMO_API_URL"),
+      emit,
+    }),
+  ],
   workerId: name,
   concurrency: 1,
   logger,

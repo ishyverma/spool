@@ -44,6 +44,21 @@ Execution is at least once: if a worker dies after a step ran but before it was 
 | Workflow code throws outside any step             | Treated as a failure of the next step                                                                                                                                           |
 | `stop()`                                          | No new work; running runs finish (up to `drainTimeoutMs`, 30 s by default), then the stream closes                                                                              |
 
+## Side effects that must happen once
+
+A step can run more than once: after a failure, or when its worker dies before the step is recorded. Give anything with an external effect the step's idempotency key, which is the same on every try of that step:
+
+```ts
+await ctx.step("charge", () =>
+  stripe.paymentIntents.create(
+    { amount: 4200, currency: "usd", customer },
+    { idempotencyKey: ctx.idempotencyKey },
+  ),
+);
+```
+
+`ctx.idempotencyKey` is `${runId}:${position}` and can only be read inside a step function.
+
 ## Retries
 
 ```ts

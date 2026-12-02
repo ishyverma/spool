@@ -66,6 +66,14 @@ export interface WorkflowContext {
    * The output is stored as JSON and returned in that form, on the first run as on replays.
    */
   step<T>(name: string, fn: () => T | Promise<T>, options?: StepOptions): Promise<T>;
+  /**
+   * A key for the step that is running, the same on every try of that step: after a
+   * failure, after a crash, on another worker. Pass it to APIs that deduplicate requests
+   * (payment, email, most HTTP APIs with an `Idempotency-Key` header), so a step that runs
+   * twice has its effect once. `${runId}:${position}`. Only available inside a step
+   * function; reading it anywhere else throws.
+   */
+  readonly idempotencyKey: string;
 }
 
 export interface RunContextOptions {
@@ -96,6 +104,8 @@ export class RunContext implements WorkflowContext {
   readonly #options: RunContextOptions;
   #nextSeq = 0;
   #stepRunning = false;
+  /** The position whose function is running, for idempotencyKey. */
+  #executingSeq: number | undefined;
 
   constructor(options: RunContextOptions) {
     this.runId = options.runId;
@@ -103,6 +113,15 @@ export class RunContext implements WorkflowContext {
     this.attempt = options.attempt;
     this.signal = options.signal;
     this.#options = options;
+  }
+
+  get idempotencyKey(): string {
+    if (this.#executingSeq === undefined) {
+      throw new Error(
+        "ctx.idempotencyKey is only available inside a step function: outside one, no step is running to name",
+      );
+    }
+    return `${this.runId}:${String(this.#executingSeq)}`;
   }
 
   /** The position the next step will take: where a failure outside a step is charged. */
@@ -138,6 +157,7 @@ export class RunContext implements WorkflowContext {
       const started = performance.now();
       let output: JsonValue;
       try {
+        this.#executingSeq = seq;
         output = toStoredJson(await fn(), `the output of step "${name}"`);
       } catch (error) {
         // Stopped for another reason while fn ran: that reason wins, and nothing is reported.
@@ -164,6 +184,7 @@ export class RunContext implements WorkflowContext {
       return output as T;
     } finally {
       this.#stepRunning = false;
+      this.#executingSeq = undefined;
     }
   }
 }
