@@ -5,6 +5,7 @@ import { DatabaseUnavailableError, OverloadedError, SpoolError } from "../domain
 const wireCodes: Readonly<Record<string, Code>> = {
   INVALID_ARGUMENT: Code.InvalidArgument,
   IDEMPOTENCY_CONFLICT: Code.AlreadyExists,
+  LEASE_LOST: Code.FailedPrecondition,
 };
 
 /**

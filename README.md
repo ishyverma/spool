@@ -2,7 +2,7 @@
 
 Durable execution for AI agents on plain Postgres.
 
-**Status: early development.** Runs can be triggered over the API; workers and workflow steps are not built yet. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
+**Status: early development.** Runs can be triggered, claimed by a worker and completed with fencing over a temporary unary worker API; durable steps and the worker SDK are not built yet. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
 
 ## Run it locally
 
@@ -31,6 +31,21 @@ curl -H 'content-type: application/json' \
 # {"runId":"01a2330f-…","created":true}   sending it again returns the same run with "created":false
 ```
 
+Act as a worker: claim the run, then complete it with the `taskId` and `attempt` the claim returned. A completion from a worker that no longer holds the lease is rejected with HTTP 400 (`failed_precondition`):
+
+```sh
+curl -H 'content-type: application/json' \
+  -H "authorization: Bearer $(cat ~/.spool-api-key)" \
+  -d '{"workerId":"w1","workflows":["research-agent"],"maxTasks":1}' \
+  http://127.0.0.1:7070/spool.v1.WorkerService/ClaimTasks
+# {"tasks":[{"taskId":"1","runId":"01a2330f-…","attempt":1,"input":{"topic":"queues"},…}]}
+
+curl -H 'content-type: application/json' \
+  -H "authorization: Bearer $(cat ~/.spool-api-key)" \
+  -d '{"taskId":"1","workerId":"w1","attempt":1,"output":{"summary":"done"}}' \
+  http://127.0.0.1:7070/spool.v1.WorkerService/CompleteTask
+```
+
 ## Configuration
 
 | Variable                    | Default     | Meaning                                                                                |
@@ -42,6 +57,7 @@ curl -H 'content-type: application/json' \
 | `SPOOL_MAX_QUEUE_DEPTH`     | `100000`    | Above this many active tasks, triggers get `429` with `Retry-After`                    |
 | `SPOOL_RETRY_AFTER_SECONDS` | `2`         | Value of `Retry-After` when shedding load                                              |
 | `SPOOL_DB_POOL_SIZE`        | `10`        | Postgres connections per engine process; shown as `spool-engine` in `pg_stat_activity` |
+| `SPOOL_LEASE_SECONDS`       | `30`        | How long a worker's claim holds a task before another worker may take it               |
 | `SPOOL_LOG_LEVEL`           | `info`      | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                   |
 
 The engine applies database migrations on start and stops gracefully on `SIGTERM` or `SIGINT`. If the database is unreachable, calls fail with `UNAVAILABLE` (HTTP 503); retry them with the same idempotency key.

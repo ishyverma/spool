@@ -1,4 +1,5 @@
 import type { JsonValue } from "../domain/json.js";
+import { statusesThatCanBecome } from "../domain/run-status.js";
 import { jsonb } from "./json.js";
 import type { Queryable } from "./transaction.js";
 
@@ -19,4 +20,37 @@ export async function insertRun(tx: Queryable, run: NewRun): Promise<string> {
     RETURNING id`;
   if (row === undefined) throw new Error("INSERT ... RETURNING returned no row");
   return row.id;
+}
+
+/**
+ * Inputs of the given runs, keyed by run id. Inputs never change after a trigger, so this
+ * read needs no transaction with the claim that preceded it.
+ *
+ * Plan: primary-key lookups on runs_pkey.
+ */
+export async function loadRunInputs(
+  sql: Queryable,
+  runIds: readonly string[],
+): Promise<Map<string, JsonValue>> {
+  if (runIds.length === 0) return new Map();
+  const rows = await sql<{ id: string; input: JsonValue }[]>`
+    SELECT id, input FROM runs WHERE id = ANY(${[...runIds]}::uuid[])`;
+  return new Map(rows.map((row) => [row.id, row.input]));
+}
+
+/**
+ * Marks a run succeeded with its output. Returns false, changing nothing, when the run's
+ * status does not allow it (domain/run-status.ts), so the database enforces the same
+ * transitions as the code.
+ */
+export async function succeedRun(
+  tx: Queryable,
+  runId: string,
+  output: JsonValue,
+): Promise<boolean> {
+  const rows = await tx`
+    UPDATE runs
+    SET status = 'succeeded', output = ${jsonb(output)}::text::jsonb, updated_at = now()
+    WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("succeeded")}::text[])`;
+  return rows.count === 1;
 }

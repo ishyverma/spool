@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package spool.v1;
+
+import "google/protobuf/struct.proto";
+
+// Lets a worker take runs and report their results. Temporary unary form for the walking
+// skeleton; the bidirectional worker stream replaces it (DECISIONS.md D18).
+service WorkerService {
+  // Leases up to max_tasks runnable tasks to the worker. Returns an empty list when nothing
+  // is ready; never waits for work.
+  rpc ClaimTasks(ClaimTasksRequest) returns (ClaimTasksResponse) {}
+  // Finishes a run with its output. Fenced: rejected with FAILED_PRECONDITION unless the
+  // worker still holds the lease for this attempt, so a late worker cannot overwrite the
+  // work of the one that replaced it.
+  rpc CompleteTask(CompleteTaskRequest) returns (CompleteTaskResponse) {}
+}
+
+message ClaimTasksRequest {
+  // Identifies the lease holder; completions must present the same id.
+  string worker_id = 1;
+  // Workflows this worker can run; at least one.
+  repeated string workflows = 2;
+  // The worker's free slots, so nothing is claimed that cannot start. 1 to 1000.
+  int32 max_tasks = 3;
+  // Defaults to "default".
+  optional string queue = 4;
+}
+
+message ClaimTasksResponse {
+  repeated ClaimedTask tasks = 1;
+}
+
+message ClaimedTask {
+  int64 task_id = 1;
+  string run_id = 2;
+  string tenant_id = 3;
+  string workflow = 4;
+  // Fencing token: CompleteTask must present it.
+  int32 attempt = 5;
+  google.protobuf.Value input = 6;
+}
+
+message CompleteTaskRequest {
+  int64 task_id = 1;
+  string worker_id = 2;
+  int32 attempt = 3;
+  // Any JSON value, at most 256 KiB; required.
+  google.protobuf.Value output = 4;
+}
+
+message CompleteTaskResponse {}

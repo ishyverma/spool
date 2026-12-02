@@ -23,6 +23,21 @@ export class IdempotencyConflictError extends SpoolError {
   }
 }
 
+/**
+ * A completion whose lease was lost: it expired, another worker claimed the task with a
+ * newer attempt, or the task already finished. The result was discarded. Not retryable:
+ * the same request can never succeed, and the worker must drop the task.
+ */
+export class LeaseLostError extends SpoolError {
+  override readonly name = "LeaseLostError";
+  override readonly code = "LEASE_LOST";
+  override readonly retryable = false;
+
+  constructor() {
+    super("the lease for this attempt is no longer held; the result was discarded");
+  }
+}
+
 /** The engine is at capacity; the same request may succeed after `retryAfterSeconds`. */
 export class OverloadedError extends SpoolError {
   override readonly name = "OverloadedError";

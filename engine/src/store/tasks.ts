@@ -113,3 +113,35 @@ export async function countTasks(sql: Queryable): Promise<number> {
   const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM tasks`;
   return row?.count ?? 0;
 }
+
+export interface LeaseToken {
+  readonly taskId: string;
+  readonly owner: string;
+  readonly attempt: number;
+}
+
+/**
+ * Deletes a task only while `owner` still holds its lease for `attempt`, and returns its
+ * run id; undefined means the lease was lost and nothing changed. This is the fencing
+ * check: a worker whose lease expired is refused even before the reaper notices (D10), and
+ * a worker replaced by a newer claim no longer matches the attempt.
+ *
+ * Concurrent writers are safe without an explicit lock: a DELETE that waits on a row
+ * another transaction changed re-checks the WHERE clause against the committed row, so a
+ * racing reaper, claim or duplicate completion leaves this one with zero rows.
+ *
+ * Plan: primary-key lookup on tasks_pkey.
+ */
+export async function deleteLeasedTask(
+  tx: Queryable,
+  lease: LeaseToken,
+): Promise<string | undefined> {
+  const [row] = await tx<{ runId: string }[]>`
+    DELETE FROM tasks
+    WHERE id = ${lease.taskId}::bigint
+      AND lease_owner = ${lease.owner}
+      AND attempt = ${lease.attempt}
+      AND lease_expires_at > now()
+    RETURNING run_id AS "runId"`;
+  return row?.runId;
+}

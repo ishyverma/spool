@@ -2,6 +2,7 @@ import type { Logger } from "pino";
 import postgres from "postgres";
 import type { Config } from "./config.js";
 import { startQueueDepthMonitor } from "./loops/queue-depth.js";
+import { createMetrics } from "./observability/metrics.js";
 import { AdmissionControl } from "./services/admission.js";
 import { applyMigrations } from "./store/migrate.js";
 import { startServer } from "./transport/server.js";
@@ -23,6 +24,7 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
     connection: { application_name: "spool-engine" },
   });
   const admission = new AdmissionControl(config);
+  const metrics = createMetrics();
 
   try {
     const monitor = await startQueueDepthMonitor({
@@ -32,7 +34,7 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
       logger,
     });
     try {
-      const server = await startServer({ ...config, sql, logger, admission });
+      const server = await startServer({ ...config, sql, logger, admission, metrics });
       return {
         url: server.url,
         async stop() {

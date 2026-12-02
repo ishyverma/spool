@@ -4,6 +4,7 @@ import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createMetrics } from "../../src/observability/metrics.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import { startServer, type RunningServer } from "../../src/transport/server.js";
 import { startBackendKiller, victimPool } from "../support/chaos.js";
@@ -51,6 +52,8 @@ describe("database connection loss seen by API clients", () => {
           },
         ),
         admission: new AdmissionControl({ maxQueueDepth: 1_000_000, retryAfterSeconds: 1 }),
+        metrics: createMetrics(),
+        leaseMs: 30_000,
         apiKey: TEST_API_KEY,
         host: "127.0.0.1",
         port: 0,
