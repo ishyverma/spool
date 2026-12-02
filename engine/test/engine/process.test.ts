@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
 import { connectErrorOf } from "../support/errors.js";
 import { spawnEngine } from "../support/engine-process.js";
-import { runClient, TEST_API_KEY } from "../support/server.js";
+import { runClient, TEST_API_KEY, workerClient } from "../support/server.js";
 import { waitFor } from "../support/wait.js";
 
 let db: TestDatabase;
@@ -127,5 +127,61 @@ describe("engine process", () => {
       engine.child.kill("SIGKILL");
       await blocker.end();
     }
+  });
+
+  it("gives a crashed worker's run to another worker within the lease plus one second", async () => {
+    const engine = spawnEngine({
+      ...env(),
+      SPOOL_LEASE_SECONDS: "1",
+      SPOOL_REAPER_INTERVAL_MS: "100",
+    });
+    const url = await engine.listening();
+    const queue = `q-${randomUUID()}`;
+    const worker = workerClient(url);
+    const claim = (workerId: string) =>
+      worker.claimTasks({ workerId, workflows: ["w"], maxTasks: 1, queue });
+
+    try {
+      const { runId } = await runClient(url).triggerRun({
+        tenantId: "t",
+        workflow: "w",
+        queue,
+        input,
+      });
+      const [crashed] = (await claim("crashed-worker")).tasks;
+      const claimedAt = performance.now();
+      // The first worker dies here: it never completes and never heartbeats.
+      let replacement: Awaited<ReturnType<typeof claim>>["tasks"][number] | undefined;
+      await waitFor(async () => {
+        [replacement] = (await claim("replacement-worker")).tasks;
+        return replacement !== undefined;
+      }, "another worker to receive the run");
+      const recoveredAfterMs = performance.now() - claimedAt;
+
+      expect(crashed?.runId).toBe(runId);
+      expect(replacement).toMatchObject({ runId, attempt: 2 });
+      expect(recoveredAfterMs).toBeLessThan(2000);
+      const late = await connectErrorOf(
+        worker.completeTask({
+          taskId: crashed?.taskId ?? 0n,
+          workerId: "crashed-worker",
+          attempt: 1,
+          output: input,
+        }),
+      );
+      expect(late.code).toBe(Code.FailedPrecondition);
+      await worker.completeTask({
+        taskId: replacement?.taskId ?? 0n,
+        workerId: "replacement-worker",
+        attempt: 2,
+        output: input,
+      });
+      const [run] = await db.sql`SELECT status FROM runs WHERE id = ${runId}`;
+      expect(run).toEqual({ status: "succeeded" });
+    } finally {
+      engine.child.kill("SIGTERM");
+    }
+    // A clean exit also proves the reaper's timer was cleared on shutdown.
+    expect(await engine.exited).toBe(0);
   });
 });
