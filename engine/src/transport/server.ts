@@ -29,6 +29,10 @@ export interface ServerOptions {
   readonly apiKey: string;
   /** How long a worker's claim holds a task. */
   readonly leaseMs: number;
+  /** How often a worker stream with free slots looks for work when none was found. */
+  readonly pollIntervalMs: number;
+  /** Aborted at shutdown, before close(): worker streams stop claiming and end. */
+  readonly stopping: AbortSignal;
   /** An IPv4 address or host name. */
   readonly host: string;
   /** 0 picks a free port. */
@@ -68,6 +72,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         metrics: options.metrics,
         logger: options.logger,
         leaseMs: options.leaseMs,
+        pollIntervalMs: options.pollIntervalMs,
+        stopping: options.stopping,
       });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.

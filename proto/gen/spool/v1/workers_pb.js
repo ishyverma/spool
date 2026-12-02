@@ -9,67 +9,108 @@ import { file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
  * Describes the file spool/v1/workers.proto.
  */
 export const file_spool_v1_workers = /*@__PURE__*/
-  fileDesc("ChZzcG9vbC92MS93b3JrZXJzLnByb3RvEghzcG9vbC52MSJqChFDbGFpbVRhc2tzUmVxdWVzdBIRCgl3b3JrZXJfaWQYASABKAkSEQoJd29ya2Zsb3dzGAIgAygJEhEKCW1heF90YXNrcxgDIAEoBRISCgVxdWV1ZRgEIAEoCUgAiAEBQggKBl9xdWV1ZSI6ChJDbGFpbVRhc2tzUmVzcG9uc2USJAoFdGFza3MYASADKAsyFS5zcG9vbC52MS5DbGFpbWVkVGFzayK0AQoLQ2xhaW1lZFRhc2sSDwoHdGFza19pZBgBIAEoAxIOCgZydW5faWQYAiABKAkSEQoJdGVuYW50X2lkGAMgASgJEhAKCHdvcmtmbG93GAQgASgJEg8KB2F0dGVtcHQYBSABKAUSJQoFaW5wdXQYBiABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSJwoHam91cm5hbBgHIAMoCzIWLnNwb29sLnYxLkpvdXJuYWxFbnRyeSJRCgxKb3VybmFsRW50cnkSCwoDc2VxGAEgASgFEgwKBG5hbWUYAiABKAkSJgoGb3V0cHV0GAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlInIKE0NvbXBsZXRlVGFza1JlcXVlc3QSDwoHdGFza19pZBgBIAEoAxIRCgl3b3JrZXJfaWQYAiABKAkSDwoHYXR0ZW1wdBgDIAEoBRImCgZvdXRwdXQYBCABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUiFgoUQ29tcGxldGVUYXNrUmVzcG9uc2UioAEKEVJlcG9ydFN0ZXBSZXF1ZXN0Eg8KB3Rhc2tfaWQYASABKAMSEQoJd29ya2VyX2lkGAIgASgJEg8KB2F0dGVtcHQYAyABKAUSCwoDc2VxGAQgASgFEgwKBG5hbWUYBSABKAkSJgoGb3V0cHV0GAYgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlEhMKC2R1cmF0aW9uX21zGAcgASgFIiYKElJlcG9ydFN0ZXBSZXNwb25zZRIQCghyZWNvcmRlZBgBIAEoCDL2AQoNV29ya2VyU2VydmljZRJJCgpDbGFpbVRhc2tzEhsuc3Bvb2wudjEuQ2xhaW1UYXNrc1JlcXVlc3QaHC5zcG9vbC52MS5DbGFpbVRhc2tzUmVzcG9uc2UiABJPCgxDb21wbGV0ZVRhc2sSHS5zcG9vbC52MS5Db21wbGV0ZVRhc2tSZXF1ZXN0Gh4uc3Bvb2wudjEuQ29tcGxldGVUYXNrUmVzcG9uc2UiABJJCgpSZXBvcnRTdGVwEhsuc3Bvb2wudjEuUmVwb3J0U3RlcFJlcXVlc3QaHC5zcG9vbC52MS5SZXBvcnRTdGVwUmVzcG9uc2UiAGIGcHJvdG8z", [file_google_protobuf_struct]);
+  fileDesc("ChZzcG9vbC92MS93b3JrZXJzLnByb3RvEghzcG9vbC52MSLWAQoOQ29ubmVjdFJlcXVlc3QSIAoFaGVsbG8YASABKAsyDy5zcG9vbC52MS5IZWxsb0gAEh4KBHB1bGwYAiABKAsyDi5zcG9vbC52MS5QdWxsSAASJAoEc3RlcBgDIAEoCzIULnNwb29sLnYxLlN0ZXBSZXBvcnRIABIqCgpjb21wbGV0aW9uGAQgASgLMhQuc3Bvb2wudjEuQ29tcGxldGlvbkgAEigKCWhlYXJ0YmVhdBgFIAEoCzITLnNwb29sLnYxLkhlYXJ0YmVhdEgAQgYKBGtpbmQiWQoFSGVsbG8SEQoJd29ya2VyX2lkGAEgASgJEhEKCXdvcmtmbG93cxgCIAMoCRISCgVxdWV1ZRgDIAEoCUgAiAEBEgwKBHB1bGwYBCABKAVCCAoGX3F1ZXVlIhUKBFB1bGwSDQoFY291bnQYASABKAUimgEKClN0ZXBSZXBvcnQSEgoKcmVxdWVzdF9pZBgBIAEoBBIPCgd0YXNrX2lkGAIgASgDEg8KB2F0dGVtcHQYAyABKAUSCwoDc2VxGAQgASgFEgwKBG5hbWUYBSABKAkSJgoGb3V0cHV0GAYgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlEhMKC2R1cmF0aW9uX21zGAcgASgFImoKCkNvbXBsZXRpb24SEgoKcmVxdWVzdF9pZBgBIAEoBBIPCgd0YXNrX2lkGAIgASgDEg8KB2F0dGVtcHQYAyABKAUSJgoGb3V0cHV0GAQgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlIkMKCUhlYXJ0YmVhdBISCgpyZXF1ZXN0X2lkGAEgASgEEiIKBmxlYXNlcxgCIAMoCzISLnNwb29sLnYxLkxlYXNlUmVmIiwKCExlYXNlUmVmEg8KB3Rhc2tfaWQYASABKAMSDwoHYXR0ZW1wdBgCIAEoBSLXAQoPQ29ubmVjdFJlc3BvbnNlEiAKBXJlYWR5GAEgASgLMg8uc3Bvb2wudjEuUmVhZHlIABIlCgR0YXNrGAIgASgLMhUuc3Bvb2wudjEuQ2xhaW1lZFRhc2tIABIcCgNhY2sYAyABKAsyDS5zcG9vbC52MS5BY2tIABIkCgdmYWlsdXJlGAQgASgLMhEuc3Bvb2wudjEuRmFpbHVyZUgAEi8KDWhlYXJ0YmVhdF9hY2sYBSABKAsyFi5zcG9vbC52MS5IZWFydGJlYXRBY2tIAEIGCgRraW5kIjgKBVJlYWR5EhAKCGxlYXNlX21zGAEgASgFEh0KFWhlYXJ0YmVhdF9pbnRlcnZhbF9tcxgCIAEoBSK0AQoLQ2xhaW1lZFRhc2sSDwoHdGFza19pZBgBIAEoAxIOCgZydW5faWQYAiABKAkSEQoJdGVuYW50X2lkGAMgASgJEhAKCHdvcmtmbG93GAQgASgJEg8KB2F0dGVtcHQYBSABKAUSJQoFaW5wdXQYBiABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSJwoHam91cm5hbBgHIAMoCzIWLnNwb29sLnYxLkpvdXJuYWxFbnRyeSJRCgxKb3VybmFsRW50cnkSCwoDc2VxGAEgASgFEgwKBG5hbWUYAiABKAkSJgoGb3V0cHV0GAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlIisKA0FjaxISCgpyZXF1ZXN0X2lkGAEgASgEEhAKCHJlY29yZGVkGAIgASgIIk8KB0ZhaWx1cmUSEgoKcmVxdWVzdF9pZBgBIAEoBBIMCgRjb2RlGAIgASgJEg8KB21lc3NhZ2UYAyABKAkSEQoJcmV0cnlhYmxlGAQgASgIIkQKDEhlYXJ0YmVhdEFjaxISCgpyZXF1ZXN0X2lkGAEgASgEEiAKBGxvc3QYAiADKAsyEi5zcG9vbC52MS5MZWFzZVJlZjJVCg1Xb3JrZXJTZXJ2aWNlEkQKB0Nvbm5lY3QSGC5zcG9vbC52MS5Db25uZWN0UmVxdWVzdBoZLnNwb29sLnYxLkNvbm5lY3RSZXNwb25zZSIAKAEwAWIGcHJvdG8z", [file_google_protobuf_struct]);
 
 /**
- * Describes the message spool.v1.ClaimTasksRequest.
- * Use `create(ClaimTasksRequestSchema)` to create a new message.
+ * Describes the message spool.v1.ConnectRequest.
+ * Use `create(ConnectRequestSchema)` to create a new message.
  */
-export const ClaimTasksRequestSchema = /*@__PURE__*/
+export const ConnectRequestSchema = /*@__PURE__*/
   messageDesc(file_spool_v1_workers, 0);
 
 /**
- * Describes the message spool.v1.ClaimTasksResponse.
- * Use `create(ClaimTasksResponseSchema)` to create a new message.
+ * Describes the message spool.v1.Hello.
+ * Use `create(HelloSchema)` to create a new message.
  */
-export const ClaimTasksResponseSchema = /*@__PURE__*/
+export const HelloSchema = /*@__PURE__*/
   messageDesc(file_spool_v1_workers, 1);
+
+/**
+ * Describes the message spool.v1.Pull.
+ * Use `create(PullSchema)` to create a new message.
+ */
+export const PullSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 2);
+
+/**
+ * Describes the message spool.v1.StepReport.
+ * Use `create(StepReportSchema)` to create a new message.
+ */
+export const StepReportSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 3);
+
+/**
+ * Describes the message spool.v1.Completion.
+ * Use `create(CompletionSchema)` to create a new message.
+ */
+export const CompletionSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 4);
+
+/**
+ * Describes the message spool.v1.Heartbeat.
+ * Use `create(HeartbeatSchema)` to create a new message.
+ */
+export const HeartbeatSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 5);
+
+/**
+ * Describes the message spool.v1.LeaseRef.
+ * Use `create(LeaseRefSchema)` to create a new message.
+ */
+export const LeaseRefSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 6);
+
+/**
+ * Describes the message spool.v1.ConnectResponse.
+ * Use `create(ConnectResponseSchema)` to create a new message.
+ */
+export const ConnectResponseSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 7);
+
+/**
+ * Describes the message spool.v1.Ready.
+ * Use `create(ReadySchema)` to create a new message.
+ */
+export const ReadySchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 8);
 
 /**
  * Describes the message spool.v1.ClaimedTask.
  * Use `create(ClaimedTaskSchema)` to create a new message.
  */
 export const ClaimedTaskSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 2);
+  messageDesc(file_spool_v1_workers, 9);
 
 /**
  * Describes the message spool.v1.JournalEntry.
  * Use `create(JournalEntrySchema)` to create a new message.
  */
 export const JournalEntrySchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 3);
+  messageDesc(file_spool_v1_workers, 10);
 
 /**
- * Describes the message spool.v1.CompleteTaskRequest.
- * Use `create(CompleteTaskRequestSchema)` to create a new message.
+ * Describes the message spool.v1.Ack.
+ * Use `create(AckSchema)` to create a new message.
  */
-export const CompleteTaskRequestSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 4);
+export const AckSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 11);
 
 /**
- * Describes the message spool.v1.CompleteTaskResponse.
- * Use `create(CompleteTaskResponseSchema)` to create a new message.
+ * Describes the message spool.v1.Failure.
+ * Use `create(FailureSchema)` to create a new message.
  */
-export const CompleteTaskResponseSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 5);
+export const FailureSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 12);
 
 /**
- * Describes the message spool.v1.ReportStepRequest.
- * Use `create(ReportStepRequestSchema)` to create a new message.
+ * Describes the message spool.v1.HeartbeatAck.
+ * Use `create(HeartbeatAckSchema)` to create a new message.
  */
-export const ReportStepRequestSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 6);
+export const HeartbeatAckSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 13);
 
 /**
- * Describes the message spool.v1.ReportStepResponse.
- * Use `create(ReportStepResponseSchema)` to create a new message.
- */
-export const ReportStepResponseSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 7);
-
-/**
- * Lets a worker take runs and report their results. Temporary unary form for the walking
- * skeleton; the bidirectional worker stream replaces it (DECISIONS.md D18).
+ * The worker protocol: one long-lived bidirectional stream per worker process.
  *
  * @generated from service spool.v1.WorkerService
  */

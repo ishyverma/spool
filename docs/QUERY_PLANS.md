@@ -28,14 +28,16 @@ Inner select: Index Scan on `tasks_leases`, `Index Cond: (lease_expires_at <= no
 
 Setup as above, plus 20,000 running runs with 10 steps each (200,000 step rows), all tasks leased.
 
-| Query                                      | Plan                                                                                                    | Execution |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- | --------- |
-| `lockLeasedTask` (fence + `FOR UPDATE`)    | LockRows over Index Scan on `tasks_pkey`; owner, attempt and expiry are filters on one row              | 0.10 ms   |
-| `journalPosition`                          | Index Only Scan Backward on `steps_run_id_seq_pk` for the max (0 heap fetches), plus a point Index Scan | 0.17 ms   |
-| `insertStep`                               | Insert                                                                                                  | 0.12 ms   |
-| `markRunRunning` on an already running run | Index Scan on `runs_pkey`, the status filter removes the row: no write                                  | 0.06 ms   |
-| `extendLease`                              | Index Scan on `tasks_pkey`                                                                              | 0.07 ms   |
-| `loadJournals`, 100 runs (1,000 steps)     | Bitmap Index Scan on `steps_run_id_seq_pk`, Bitmap Heap Scan over 872 blocks, then sort                 | ~8 ms     |
+| Query                                      | Plan                                                                                                                          | Execution |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `lockLeasedTask` (fence + `FOR UPDATE`)    | LockRows over Index Scan on `tasks_pkey`; owner, attempt and expiry are filters on one row                                    | 0.10 ms   |
+| `journalPosition`                          | Index Only Scan Backward on `steps_run_id_seq_pk` for the max (0 heap fetches), plus a point Index Scan                       | 0.17 ms   |
+| `insertStep`                               | Insert                                                                                                                        | 0.12 ms   |
+| `markRunRunning` on an already running run | Index Scan on `runs_pkey`, the status filter removes the row: no write                                                        | 0.06 ms   |
+| `extendLease`                              | Index Scan on `tasks_pkey`                                                                                                    | 0.07 ms   |
+| `loadJournals`, 100 runs (1,000 steps)     | Bitmap Index Scan on `steps_run_id_seq_pk`, Bitmap Heap Scan over 872 blocks, then sort                                       | ~8 ms     |
+| `renewLeases` (heartbeat), 3 leases        | Nested Loop: Function Scan on the unnested pairs, Index Scan on `tasks_pkey` per lease; owner, attempt and expiry are filters | 0.03 ms   |
+| `renewLeases`, 200 leases                  | Same shape, 200 primary-key lookups                                                                                           | ~1 ms     |
 
 A step report is five statements on primary keys, about 0.5 ms of execution in one transaction; the round trips will cost more than the queries.
 

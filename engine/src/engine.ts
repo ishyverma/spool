@@ -26,6 +26,7 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
   });
   const admission = new AdmissionControl(config);
   const metrics = createMetrics();
+  const stopping = new AbortController();
 
   try {
     const monitor = await startQueueDepthMonitor({
@@ -37,11 +38,19 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
     // Every replica reaps; SKIP LOCKED keeps them from releasing a task twice.
     const reaper = startReaper({ sql, intervalMs: config.reaperIntervalMs, metrics, logger });
     try {
-      const server = await startServer({ ...config, sql, logger, admission, metrics });
+      const server = await startServer({
+        ...config,
+        sql,
+        logger,
+        admission,
+        metrics,
+        stopping: stopping.signal,
+      });
       return {
         url: server.url,
         async stop() {
-          // Requests first, so nothing claims or completes while the loops wind down.
+          // Worker streams stop claiming and end; then requests drain, then the loops stop.
+          stopping.abort();
           await server.close();
           await reaper.stop();
           await monitor.stop();

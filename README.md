@@ -2,7 +2,7 @@
 
 Durable execution for AI agents on plain Postgres.
 
-**Status: early development.** Runs can be triggered, claimed by a worker, journalled step by step and completed with fencing over a temporary unary worker API; a run whose worker dies resumes on another worker with its recorded steps. The worker stream and SDK (`ctx.step()`) are not built yet. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
+**Status: early development.** Runs can be triggered and executed by workers over a bidirectional stream: steps are journalled, leases are kept alive by heartbeats and fenced, and a run whose worker dies resumes on another worker with its recorded steps. The SDK (`ctx.step()`) is not built yet. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
 
 ## Run it locally
 
@@ -31,20 +31,7 @@ curl -H 'content-type: application/json' \
 # {"runId":"01a2330f-…","created":true}   sending it again returns the same run with "created":false
 ```
 
-Act as a worker: claim the run, then complete it with the `taskId` and `attempt` the claim returned. A completion from a worker that no longer holds the lease is rejected with HTTP 400 (`failed_precondition`):
-
-```sh
-curl -H 'content-type: application/json' \
-  -H "authorization: Bearer $(cat ~/.spool-api-key)" \
-  -d '{"workerId":"w1","workflows":["research-agent"],"maxTasks":1}' \
-  http://127.0.0.1:7070/spool.v1.WorkerService/ClaimTasks
-# {"tasks":[{"taskId":"1","runId":"01a2330f-…","attempt":1,"input":{"topic":"queues"},…}]}
-
-curl -H 'content-type: application/json' \
-  -H "authorization: Bearer $(cat ~/.spool-api-key)" \
-  -d '{"taskId":"1","workerId":"w1","attempt":1,"output":{"summary":"done"}}' \
-  http://127.0.0.1:7070/spool.v1.WorkerService/CompleteTask
-```
+Workers connect over one bidirectional stream (`WorkerService.Connect`, HTTP/2 Connect or gRPC; see [`proto/spool/v1/workers.proto`](proto/spool/v1/workers.proto)): they pull tasks as they free slots, report each step, heartbeat and complete. The TypeScript SDK that hides this behind `ctx.step()` is next.
 
 ## Configuration
 
@@ -59,6 +46,7 @@ curl -H 'content-type: application/json' \
 | `SPOOL_DB_POOL_SIZE`        | `10`        | Postgres connections per engine process; shown as `spool-engine` in `pg_stat_activity`                  |
 | `SPOOL_LEASE_SECONDS`       | `30`        | How long a worker's claim holds a task before another worker may take it                                |
 | `SPOOL_REAPER_INTERVAL_MS`  | `500`       | How often expired leases return to the queue; a crashed worker's run restarts after the lease plus this |
+| `SPOOL_POLL_INTERVAL_MS`    | `250`       | How often a connected worker with free slots looks for new work                                         |
 | `SPOOL_LOG_LEVEL`           | `info`      | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                                    |
 
 The engine applies database migrations on start and stops gracefully on `SIGTERM` or `SIGINT`. If the database is unreachable, calls fail with `UNAVAILABLE` (HTTP 503); retry them with the same idempotency key.

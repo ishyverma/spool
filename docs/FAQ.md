@@ -30,7 +30,7 @@ A claimer passes over rows another transaction has locked instead of waiting. Th
 
 ## Why not rely on LISTEN/NOTIFY?
 
-Notifications are lost while a listener is disconnected, `LISTEN` does not work through transaction-mode poolers, and `NOTIFY` takes a global lock at commit. Spool will use it only as a hint to wake up early, with polling as the guarantee.
+Notifications are lost while a listener is disconnected, `LISTEN` does not work through transaction-mode poolers, and `NOTIFY` takes a global lock at commit. Spool will use it only as a hint to wake up early, with polling as the guarantee. Today each connected worker with free slots polls every 250 ms; the hint comes with throughput work.
 
 ## What if workflow code changes while runs are in flight?
 

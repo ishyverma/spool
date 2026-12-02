@@ -28,6 +28,8 @@ const environment = z.object({
   SPOOL_LEASE_SECONDS: integer(1, 3600, 30),
   /** How often each engine returns expired leases to the queue; recovery takes lease + this. */
   SPOOL_REAPER_INTERVAL_MS: integer(10, 60_000, 500),
+  /** How often a worker stream with free slots looks for work; the wake-up latency when idle. */
+  SPOOL_POLL_INTERVAL_MS: integer(10, 10_000, 250),
   SPOOL_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).prefault("info"),
 });
 
@@ -41,6 +43,7 @@ export interface Config {
   readonly dbPoolSize: number;
   readonly leaseMs: number;
   readonly reaperIntervalMs: number;
+  readonly pollIntervalMs: number;
   readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
 }
 
@@ -78,6 +81,7 @@ export function loadConfig(env: Environment): Config {
     dbPoolSize: values.SPOOL_DB_POOL_SIZE,
     leaseMs: values.SPOOL_LEASE_SECONDS * 1000,
     reaperIntervalMs: values.SPOOL_REAPER_INTERVAL_MS,
+    pollIntervalMs: values.SPOOL_POLL_INTERVAL_MS,
     logLevel: values.SPOOL_LOG_LEVEL,
   };
 }
