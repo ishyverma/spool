@@ -12,11 +12,59 @@ import type { Value } from "@bufbuild/protobuf/wkt";
 export declare const file_spool_v1_workers: GenFile;
 
 /**
- * @generated from message spool.v1.ClaimTasksRequest
+ * @generated from message spool.v1.ConnectRequest
  */
-export declare type ClaimTasksRequest = Message<"spool.v1.ClaimTasksRequest"> & {
+export declare type ConnectRequest = Message<"spool.v1.ConnectRequest"> & {
   /**
-   * Identifies the lease holder; completions must present the same id.
+   * @generated from oneof spool.v1.ConnectRequest.kind
+   */
+  kind: {
+    /**
+     * Must be the first message, and only the first.
+     *
+     * @generated from field: spool.v1.Hello hello = 1;
+     */
+    value: Hello;
+    case: "hello";
+  } | {
+    /**
+     * @generated from field: spool.v1.Pull pull = 2;
+     */
+    value: Pull;
+    case: "pull";
+  } | {
+    /**
+     * @generated from field: spool.v1.StepReport step = 3;
+     */
+    value: StepReport;
+    case: "step";
+  } | {
+    /**
+     * @generated from field: spool.v1.Completion completion = 4;
+     */
+    value: Completion;
+    case: "completion";
+  } | {
+    /**
+     * @generated from field: spool.v1.Heartbeat heartbeat = 5;
+     */
+    value: Heartbeat;
+    case: "heartbeat";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message spool.v1.ConnectRequest.
+ * Use `create(ConnectRequestSchema)` to create a new message.
+ */
+export declare const ConnectRequestSchema: GenMessage<ConnectRequest>;
+
+/**
+ * @generated from message spool.v1.Hello
+ */
+export declare type Hello = Message<"spool.v1.Hello"> & {
+  /**
+   * Identifies the lease holder. Stable across reconnects of one worker process.
    *
    * @generated from field: string worker_id = 1;
    */
@@ -30,41 +78,250 @@ export declare type ClaimTasksRequest = Message<"spool.v1.ClaimTasksRequest"> & 
   workflows: string[];
 
   /**
-   * The worker's free slots, so nothing is claimed that cannot start. 1 to 1000.
-   *
-   * @generated from field: int32 max_tasks = 3;
-   */
-  maxTasks: number;
-
-  /**
    * Defaults to "default".
    *
-   * @generated from field: optional string queue = 4;
+   * @generated from field: optional string queue = 3;
    */
   queue?: string | undefined;
-};
 
-/**
- * Describes the message spool.v1.ClaimTasksRequest.
- * Use `create(ClaimTasksRequestSchema)` to create a new message.
- */
-export declare const ClaimTasksRequestSchema: GenMessage<ClaimTasksRequest>;
-
-/**
- * @generated from message spool.v1.ClaimTasksResponse
- */
-export declare type ClaimTasksResponse = Message<"spool.v1.ClaimTasksResponse"> & {
   /**
-   * @generated from field: repeated spool.v1.ClaimedTask tasks = 1;
+   * Initial free slots, as if followed by a Pull with this count. May be 0.
+   *
+   * @generated from field: int32 pull = 4;
    */
-  tasks: ClaimedTask[];
+  pull: number;
 };
 
 /**
- * Describes the message spool.v1.ClaimTasksResponse.
- * Use `create(ClaimTasksResponseSchema)` to create a new message.
+ * Describes the message spool.v1.Hello.
+ * Use `create(HelloSchema)` to create a new message.
  */
-export declare const ClaimTasksResponseSchema: GenMessage<ClaimTasksResponse>;
+export declare const HelloSchema: GenMessage<Hello>;
+
+/**
+ * Asks for up to `count` more tasks: the worker has that many more free slots.
+ *
+ * @generated from message spool.v1.Pull
+ */
+export declare type Pull = Message<"spool.v1.Pull"> & {
+  /**
+   * @generated from field: int32 count = 1;
+   */
+  count: number;
+};
+
+/**
+ * Describes the message spool.v1.Pull.
+ * Use `create(PullSchema)` to create a new message.
+ */
+export declare const PullSchema: GenMessage<Pull>;
+
+/**
+ * Records one finished step. Answered with an Ack (recorded is false when the step was
+ * already recorded under the same name) or a Failure.
+ *
+ * @generated from message spool.v1.StepReport
+ */
+export declare type StepReport = Message<"spool.v1.StepReport"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * @generated from field: int64 task_id = 2;
+   */
+  taskId: bigint;
+
+  /**
+   * @generated from field: int32 attempt = 3;
+   */
+  attempt: number;
+
+  /**
+   * Position of the step in the run, from 0; must be the next one or a recorded one.
+   *
+   * @generated from field: int32 seq = 4;
+   */
+  seq: number;
+
+  /**
+   * Stable across replays; checked against the journal.
+   *
+   * @generated from field: string name = 5;
+   */
+  name: string;
+
+  /**
+   * Any JSON value, at most 256 KiB; required.
+   *
+   * @generated from field: google.protobuf.Value output = 6;
+   */
+  output?: Value | undefined;
+
+  /**
+   * How long the step ran; a duration, so worker clock skew cannot distort timelines.
+   *
+   * @generated from field: int32 duration_ms = 7;
+   */
+  durationMs: number;
+};
+
+/**
+ * Describes the message spool.v1.StepReport.
+ * Use `create(StepReportSchema)` to create a new message.
+ */
+export declare const StepReportSchema: GenMessage<StepReport>;
+
+/**
+ * Finishes a run with its output. Answered with an Ack or a Failure.
+ *
+ * @generated from message spool.v1.Completion
+ */
+export declare type Completion = Message<"spool.v1.Completion"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * @generated from field: int64 task_id = 2;
+   */
+  taskId: bigint;
+
+  /**
+   * @generated from field: int32 attempt = 3;
+   */
+  attempt: number;
+
+  /**
+   * Any JSON value, at most 256 KiB; required.
+   *
+   * @generated from field: google.protobuf.Value output = 4;
+   */
+  output?: Value | undefined;
+};
+
+/**
+ * Describes the message spool.v1.Completion.
+ * Use `create(CompletionSchema)` to create a new message.
+ */
+export declare const CompletionSchema: GenMessage<Completion>;
+
+/**
+ * Renews the listed leases. Answered with a HeartbeatAck naming the ones that were lost.
+ *
+ * @generated from message spool.v1.Heartbeat
+ */
+export declare type Heartbeat = Message<"spool.v1.Heartbeat"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * @generated from field: repeated spool.v1.LeaseRef leases = 2;
+   */
+  leases: LeaseRef[];
+};
+
+/**
+ * Describes the message spool.v1.Heartbeat.
+ * Use `create(HeartbeatSchema)` to create a new message.
+ */
+export declare const HeartbeatSchema: GenMessage<Heartbeat>;
+
+/**
+ * @generated from message spool.v1.LeaseRef
+ */
+export declare type LeaseRef = Message<"spool.v1.LeaseRef"> & {
+  /**
+   * @generated from field: int64 task_id = 1;
+   */
+  taskId: bigint;
+
+  /**
+   * @generated from field: int32 attempt = 2;
+   */
+  attempt: number;
+};
+
+/**
+ * Describes the message spool.v1.LeaseRef.
+ * Use `create(LeaseRefSchema)` to create a new message.
+ */
+export declare const LeaseRefSchema: GenMessage<LeaseRef>;
+
+/**
+ * @generated from message spool.v1.ConnectResponse
+ */
+export declare type ConnectResponse = Message<"spool.v1.ConnectResponse"> & {
+  /**
+   * @generated from oneof spool.v1.ConnectResponse.kind
+   */
+  kind: {
+    /**
+     * Always the first message.
+     *
+     * @generated from field: spool.v1.Ready ready = 1;
+     */
+    value: Ready;
+    case: "ready";
+  } | {
+    /**
+     * @generated from field: spool.v1.ClaimedTask task = 2;
+     */
+    value: ClaimedTask;
+    case: "task";
+  } | {
+    /**
+     * @generated from field: spool.v1.Ack ack = 3;
+     */
+    value: Ack;
+    case: "ack";
+  } | {
+    /**
+     * @generated from field: spool.v1.Failure failure = 4;
+     */
+    value: Failure;
+    case: "failure";
+  } | {
+    /**
+     * @generated from field: spool.v1.HeartbeatAck heartbeat_ack = 5;
+     */
+    value: HeartbeatAck;
+    case: "heartbeatAck";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message spool.v1.ConnectResponse.
+ * Use `create(ConnectResponseSchema)` to create a new message.
+ */
+export declare const ConnectResponseSchema: GenMessage<ConnectResponse>;
+
+/**
+ * @generated from message spool.v1.Ready
+ */
+export declare type Ready = Message<"spool.v1.Ready"> & {
+  /**
+   * @generated from field: int32 lease_ms = 1;
+   */
+  leaseMs: number;
+
+  /**
+   * Send a Heartbeat at least this often while holding leases.
+   *
+   * @generated from field: int32 heartbeat_interval_ms = 2;
+   */
+  heartbeatIntervalMs: number;
+};
+
+/**
+ * Describes the message spool.v1.Ready.
+ * Use `create(ReadySchema)` to create a new message.
+ */
+export declare const ReadySchema: GenMessage<Ready>;
 
 /**
  * @generated from message spool.v1.ClaimedTask
@@ -91,7 +348,7 @@ export declare type ClaimedTask = Message<"spool.v1.ClaimedTask"> & {
   workflow: string;
 
   /**
-   * Fencing token: CompleteTask must present it.
+   * Fencing token: step reports and the completion must present it.
    *
    * @generated from field: int32 attempt = 5;
    */
@@ -144,166 +401,110 @@ export declare type JournalEntry = Message<"spool.v1.JournalEntry"> & {
 export declare const JournalEntrySchema: GenMessage<JournalEntry>;
 
 /**
- * @generated from message spool.v1.CompleteTaskRequest
+ * @generated from message spool.v1.Ack
  */
-export declare type CompleteTaskRequest = Message<"spool.v1.CompleteTaskRequest"> & {
+export declare type Ack = Message<"spool.v1.Ack"> & {
   /**
-   * @generated from field: int64 task_id = 1;
+   * @generated from field: uint64 request_id = 1;
    */
-  taskId: bigint;
+  requestId: bigint;
 
   /**
-   * @generated from field: string worker_id = 2;
-   */
-  workerId: string;
-
-  /**
-   * @generated from field: int32 attempt = 3;
-   */
-  attempt: number;
-
-  /**
-   * Any JSON value, at most 256 KiB; required.
+   * False when a step report changed nothing because the step was already recorded.
    *
-   * @generated from field: google.protobuf.Value output = 4;
-   */
-  output?: Value | undefined;
-};
-
-/**
- * Describes the message spool.v1.CompleteTaskRequest.
- * Use `create(CompleteTaskRequestSchema)` to create a new message.
- */
-export declare const CompleteTaskRequestSchema: GenMessage<CompleteTaskRequest>;
-
-/**
- * @generated from message spool.v1.CompleteTaskResponse
- */
-export declare type CompleteTaskResponse = Message<"spool.v1.CompleteTaskResponse"> & {
-};
-
-/**
- * Describes the message spool.v1.CompleteTaskResponse.
- * Use `create(CompleteTaskResponseSchema)` to create a new message.
- */
-export declare const CompleteTaskResponseSchema: GenMessage<CompleteTaskResponse>;
-
-/**
- * @generated from message spool.v1.ReportStepRequest
- */
-export declare type ReportStepRequest = Message<"spool.v1.ReportStepRequest"> & {
-  /**
-   * @generated from field: int64 task_id = 1;
-   */
-  taskId: bigint;
-
-  /**
-   * @generated from field: string worker_id = 2;
-   */
-  workerId: string;
-
-  /**
-   * @generated from field: int32 attempt = 3;
-   */
-  attempt: number;
-
-  /**
-   * Position of the step in the run, from 0; must be the next one or a recorded one.
-   *
-   * @generated from field: int32 seq = 4;
-   */
-  seq: number;
-
-  /**
-   * Stable across replays; checked against the journal.
-   *
-   * @generated from field: string name = 5;
-   */
-  name: string;
-
-  /**
-   * Any JSON value, at most 256 KiB; required.
-   *
-   * @generated from field: google.protobuf.Value output = 6;
-   */
-  output?: Value | undefined;
-
-  /**
-   * How long the step ran. A duration rather than worker timestamps, so worker clock
-   * skew cannot distort the timeline.
-   *
-   * @generated from field: int32 duration_ms = 7;
-   */
-  durationMs: number;
-};
-
-/**
- * Describes the message spool.v1.ReportStepRequest.
- * Use `create(ReportStepRequestSchema)` to create a new message.
- */
-export declare const ReportStepRequestSchema: GenMessage<ReportStepRequest>;
-
-/**
- * @generated from message spool.v1.ReportStepResponse
- */
-export declare type ReportStepResponse = Message<"spool.v1.ReportStepResponse"> & {
-  /**
-   * False when the step was already recorded and this report changed nothing.
-   *
-   * @generated from field: bool recorded = 1;
+   * @generated from field: bool recorded = 2;
    */
   recorded: boolean;
 };
 
 /**
- * Describes the message spool.v1.ReportStepResponse.
- * Use `create(ReportStepResponseSchema)` to create a new message.
+ * Describes the message spool.v1.Ack.
+ * Use `create(AckSchema)` to create a new message.
  */
-export declare const ReportStepResponseSchema: GenMessage<ReportStepResponse>;
+export declare const AckSchema: GenMessage<Ack>;
 
 /**
- * Lets a worker take runs and report their results. Temporary unary form for the walking
- * skeleton; the bidirectional worker stream replaces it (DECISIONS.md D18).
+ * A request failed; the stream stays open.
+ *
+ * @generated from message spool.v1.Failure
+ */
+export declare type Failure = Message<"spool.v1.Failure"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * Stable code: LEASE_LOST (drop the task), STEP_MISMATCH (the workflow changed
+   * mid-run), INVALID_ARGUMENT, DATABASE_UNAVAILABLE (retry), INTERNAL.
+   *
+   * @generated from field: string code = 2;
+   */
+  code: string;
+
+  /**
+   * @generated from field: string message = 3;
+   */
+  message: string;
+
+  /**
+   * True when the same request may succeed if sent again.
+   *
+   * @generated from field: bool retryable = 4;
+   */
+  retryable: boolean;
+};
+
+/**
+ * Describes the message spool.v1.Failure.
+ * Use `create(FailureSchema)` to create a new message.
+ */
+export declare const FailureSchema: GenMessage<Failure>;
+
+/**
+ * @generated from message spool.v1.HeartbeatAck
+ */
+export declare type HeartbeatAck = Message<"spool.v1.HeartbeatAck"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * Leases that were not renewed because they expired, were reclaimed or finished. Stop
+   * working on these: any further report for them will be rejected.
+   *
+   * @generated from field: repeated spool.v1.LeaseRef lost = 2;
+   */
+  lost: LeaseRef[];
+};
+
+/**
+ * Describes the message spool.v1.HeartbeatAck.
+ * Use `create(HeartbeatAckSchema)` to create a new message.
+ */
+export declare const HeartbeatAckSchema: GenMessage<HeartbeatAck>;
+
+/**
+ * The worker protocol: one long-lived bidirectional stream per worker process.
  *
  * @generated from service spool.v1.WorkerService
  */
 export declare const WorkerService: GenService<{
   /**
-   * Leases up to max_tasks runnable tasks to the worker. Returns an empty list when nothing
-   * is ready; never waits for work.
+   * The worker opens the stream with a Hello and pulls tasks as it frees slots; the
+   * engine pushes at most as many tasks as were pulled. Step reports, completions and
+   * heartbeats travel on the same stream and are answered by request_id. When the stream
+   * closes, the worker's leases are left to expire; the worker can reconnect to any engine
+   * and keep reporting, because every call is fenced by worker id and attempt, not by
+   * stream. Needs HTTP/2 (Connect or gRPC).
    *
-   * @generated from rpc spool.v1.WorkerService.ClaimTasks
+   * @generated from rpc spool.v1.WorkerService.Connect
    */
-  claimTasks: {
-    methodKind: "unary";
-    input: typeof ClaimTasksRequestSchema;
-    output: typeof ClaimTasksResponseSchema;
-  },
-  /**
-   * Finishes a run with its output. Fenced: rejected with FAILED_PRECONDITION unless the
-   * worker still holds the lease for this attempt, so a late worker cannot overwrite the
-   * work of the one that replaced it.
-   *
-   * @generated from rpc spool.v1.WorkerService.CompleteTask
-   */
-  completeTask: {
-    methodKind: "unary";
-    input: typeof CompleteTaskRequestSchema;
-    output: typeof CompleteTaskResponseSchema;
-  },
-  /**
-   * Records one finished step in the run's journal and extends the lease. Fenced like
-   * CompleteTask. Repeating a recorded step under the same name is acknowledged without
-   * change, so a retry after a lost reply is safe; a different name at a recorded seq is
-   * rejected with FAILED_PRECONDITION. Errors carry a `spool-error-code` header
-   * (LEASE_LOST, STEP_MISMATCH, INVALID_ARGUMENT, ...).
-   *
-   * @generated from rpc spool.v1.WorkerService.ReportStep
-   */
-  reportStep: {
-    methodKind: "unary";
-    input: typeof ReportStepRequestSchema;
-    output: typeof ReportStepResponseSchema;
+  connect: {
+    methodKind: "bidi_streaming";
+    input: typeof ConnectRequestSchema;
+    output: typeof ConnectResponseSchema;
   },
 }>;
 

@@ -174,3 +174,30 @@ export async function extendLease(tx: Queryable, taskId: string, leaseMs: number
     UPDATE tasks SET lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000})
     WHERE id = ${taskId}::bigint`;
 }
+
+/**
+ * Renews every listed lease that `owner` still holds, in one statement, and returns the
+ * ids it renewed. An expired lease is not revived: the reaper or another worker may
+ * already have it.
+ *
+ * Plan: Nested Loop over the unnested pairs with a primary-key lookup each.
+ */
+export async function renewLeases(
+  tx: Queryable,
+  owner: string,
+  leases: readonly { readonly taskId: string; readonly attempt: number }[],
+  leaseMs: number,
+): Promise<string[]> {
+  if (leases.length === 0) return [];
+  const rows = await tx<{ id: string }[]>`
+    UPDATE tasks t
+    SET lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000})
+    FROM unnest(${leases.map((l) => l.taskId)}::bigint[], ${leases.map((l) => l.attempt)}::int[])
+         AS held(id, attempt)
+    WHERE t.id = held.id
+      AND t.attempt = held.attempt
+      AND t.lease_owner = ${owner}
+      AND t.lease_expires_at > now()
+    RETURNING t.id::text AS id`;
+  return rows.map((row) => row.id);
+}

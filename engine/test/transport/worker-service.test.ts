@@ -1,26 +1,30 @@
 import { randomUUID } from "node:crypto";
-import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
-import { Code, type Client } from "@connectrpc/connect";
-import type { WorkerService } from "@spool/proto/spool/v1/workers_pb";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
+import { Code } from "@connectrpc/connect";
+import { pino } from "pino";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
+import { releaseExpiredLeases } from "../../src/store/tasks.js";
 import type { RunningServer } from "../../src/transport/server.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
-import { connectErrorOf, outcomeOf } from "../support/errors.js";
-import { runClient, startTestServer, TEST_API_KEY, workerClient } from "../support/server.js";
+import { grpcTransport, runClient, startTestServer, transport } from "../support/server.js";
+import { json, StreamWorker } from "../support/stream-worker.js";
 
 let db: TestDatabase;
 let server: RunningServer;
 let metrics: EngineMetrics;
-let worker: Client<typeof WorkerService>;
+const LEASE_MS = 30_000;
+const open: StreamWorker[] = [];
 
 beforeAll(async () => {
   db = await createTestDatabase();
   metrics = createMetrics();
-  server = await startTestServer(db, { metrics });
-  worker = workerClient(server.url);
+  server = await startTestServer(db, { metrics, leaseMs: LEASE_MS });
+});
+
+afterEach(async () => {
+  await Promise.all(open.splice(0).map((w) => w.disconnect()));
 });
 
 afterAll(async () => {
@@ -28,17 +32,19 @@ afterAll(async () => {
   await db.drop();
 });
 
-const json = (value: JsonValue) => fromJson(ValueSchema, value);
-
-/** The hardcoded step the skeleton worker runs. */
-function summarize(input: JsonValue): JsonValue {
-  const topic =
-    typeof input === "object" && input !== null && !Array.isArray(input) ? input.topic : undefined;
-  return { summary: `notes on ${typeof topic === "string" ? topic : "nothing"}` };
+function connect(hello: { workerId?: string; queue: string; pull?: number; workflows?: string[] }) {
+  const worker = new StreamWorker(transport(server.url), {
+    workerId: hello.workerId ?? "worker-1",
+    queue: hello.queue,
+    pull: hello.pull ?? 0,
+    workflows: hello.workflows ?? ["research-agent"],
+  });
+  open.push(worker);
+  return worker;
 }
 
 async function trigger(queue: string, input: JsonValue): Promise<string> {
-  const { runId } = await runClient(server.url, { binary: false }).triggerRun({
+  const { runId } = await runClient(server.url).triggerRun({
     tenantId: "t",
     workflow: "research-agent",
     queue,
@@ -47,273 +53,405 @@ async function trigger(queue: string, input: JsonValue): Promise<string> {
   return runId;
 }
 
-async function claimOne(queue: string, workerId = "worker-1") {
-  const { tasks } = await worker.claimTasks({
-    workerId,
-    workflows: ["research-agent"],
-    maxTasks: 1,
-    queue,
+async function leasedCount(queue: string): Promise<number> {
+  const [row] = await db.sql<{ count: number }[]>`
+    SELECT count(*)::int AS count FROM tasks WHERE queue = ${queue} AND lease_owner IS NOT NULL`;
+  return row?.count ?? -1;
+}
+
+async function expireAndReap(runId: string): Promise<void> {
+  await db.sql`
+    UPDATE tasks SET lease_expires_at = now() - interval '1 second' WHERE run_id = ${runId}`;
+  await releaseExpiredLeases(db.sql, 1000);
+}
+
+describe("worker stream", () => {
+  it("starts with Ready, carrying the lease and how often to heartbeat", async () => {
+    const worker = connect({ queue: `q-${randomUUID()}` });
+
+    const ready = await worker.next("ready");
+
+    expect(ready).toMatchObject({ leaseMs: LEASE_MS, heartbeatIntervalMs: LEASE_MS / 3 });
+    expect(worker.responses[0]?.kind.case).toBe("ready");
   });
-  const [task] = tasks;
-  if (task === undefined) throw new Error(`nothing to claim on ${queue}`);
-  return task;
-}
 
-async function fencedCount(): Promise<number> {
-  const metric = await metrics.fencedCompletions.get();
-  return metric.values[0]?.value ?? 0;
-}
-
-describe("walking skeleton", () => {
-  it("a worker claims triggered runs, runs a step and completes them", async () => {
+  it("runs a workflow end to end: task with input, step reports, completion", async () => {
     const queue = `q-${randomUUID()}`;
-    const topics = ["queues", "leases", "fencing", "idempotency", "backoff"];
-    const runIds = await Promise.all(topics.map((topic) => trigger(queue, { topic })));
+    const runId = await trigger(queue, { topic: "streams" });
+    const worker = connect({ queue, pull: 1 });
 
-    // A worker with two free slots, polling until the queue is empty.
-    let completed = 0;
-    for (let round = 0; completed < topics.length; round++) {
-      if (round > 50) throw new Error("the worker stopped making progress");
-      const { tasks } = await worker.claimTasks({
-        workerId: "skeleton-worker",
-        workflows: ["research-agent"],
-        maxTasks: 2,
-        queue,
-      });
-      expect(tasks.length).toBeLessThanOrEqual(2);
-      for (const task of tasks) {
-        if (task.input === undefined) throw new Error("claimed task has no input");
-        const output = summarize(toJson(ValueSchema, task.input));
-        await worker.completeTask({
-          taskId: task.taskId,
-          workerId: "skeleton-worker",
-          attempt: task.attempt,
-          output: json(output),
-        });
-        completed++;
-      }
-    }
+    const task = await worker.next("task");
+    const input = task.input === undefined ? undefined : toJson(ValueSchema, task.input);
+    const lease = { taskId: task.taskId, attempt: task.attempt };
+    const first = await worker.report({ ...lease, seq: 0, name: "plan", output: { q: 2 } });
+    const again = await worker.report({ ...lease, seq: 0, name: "plan", output: { q: 2 } });
+    const second = await worker.report({ ...lease, seq: 1, name: "write", output: "notes" });
+    const done = await worker.complete({ ...lease, output: { summary: "done" } });
 
-    const runs = await db.sql<{ id: string; status: string; output: unknown }[]>`
-      SELECT id, status, output FROM runs WHERE id = ANY(${runIds}::uuid[])`;
-    expect(runs).toHaveLength(topics.length);
-    for (const [n, runId] of runIds.entries()) {
-      expect(runs.find((run) => run.id === runId)).toMatchObject({
-        status: "succeeded",
-        output: { summary: `notes on ${String(topics[n])}` },
-      });
-    }
-    const left = await db.sql`SELECT 1 FROM tasks WHERE queue = ${queue}`;
-    expect(left).toHaveLength(0);
+    expect(task).toMatchObject({ runId, attempt: 1, workflow: "research-agent", journal: [] });
+    expect(input).toEqual({ topic: "streams" });
+    expect(first).toMatchObject({ case: "ack", value: { recorded: true } });
+    expect(again).toMatchObject({ case: "ack", value: { recorded: false } });
+    expect(second).toMatchObject({ case: "ack", value: { recorded: true } });
+    expect(done).toMatchObject({ case: "ack" });
+    const [run] = await db.sql`SELECT status, output FROM runs WHERE id = ${runId}`;
+    expect(run).toEqual({ status: "succeeded", output: { summary: "done" } });
+    const steps = await db.sql`SELECT seq, name FROM steps WHERE run_id = ${runId} ORDER BY seq`;
+    expect(steps).toEqual([
+      { seq: 0, name: "plan" },
+      { seq: 1, name: "write" },
+    ]);
   });
 
-  it("returns an empty list when nothing is ready", async () => {
-    const { tasks } = await worker.claimTasks({
-      workerId: "w",
-      workflows: ["research-agent"],
-      maxTasks: 10,
-      queue: `q-${randomUUID()}`,
-    });
+  it("never sends more tasks than the worker pulled", async () => {
+    const queue = `q-${randomUUID()}`;
+    for (let n = 0; n < 5; n++) await trigger(queue, n);
+    const worker = connect({ queue, pull: 2 });
 
-    expect(tasks).toEqual([]);
+    await worker.next("task");
+    await worker.next("task");
+    // Absence can only be shown over time: the stream polls every 10 ms, so 30 polls
+    // passing without a third task means the limit held, not that we were unlucky.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(worker.tasks()).toHaveLength(2);
+    expect(await leasedCount(queue)).toBe(2);
+
+    worker.pull(1);
+    await worker.next("task");
+    expect(worker.tasks()).toHaveLength(3);
+    expect(await leasedCount(queue)).toBe(3);
   });
 
-  it("hands a worker only the workflows it declares", async () => {
+  it("delivers a task triggered after the worker connected, within a few polls", async () => {
+    const queue = `q-${randomUUID()}`;
+    const worker = connect({ queue, pull: 1 });
+    await worker.next("ready");
+
+    const runId = await trigger(queue, "late");
+
+    expect(await worker.next("task")).toMatchObject({ runId });
+  });
+
+  it("answers failures by request id and keeps the stream open", async () => {
     const queue = `q-${randomUUID()}`;
     await trigger(queue, 1);
+    const worker = connect({ queue, pull: 1 });
+    const task = await worker.next("task");
+    const lease = { taskId: task.taskId, attempt: task.attempt };
+    await worker.report({ ...lease, seq: 0, name: "plan", output: 1 });
 
-    const { tasks } = await worker.claimTasks({
-      workerId: "w",
-      workflows: ["other-workflow"],
-      maxTasks: 10,
-      queue,
+    const mismatch = await worker.report({ ...lease, seq: 0, name: "renamed", output: 1 });
+    const gap = await worker.report({ ...lease, seq: 5, name: "later", output: 1 });
+    const stale = await worker.report({ ...lease, attempt: 9, seq: 1, name: "next", output: 1 });
+    const invalid = await worker.report({ ...lease, seq: -1, name: "x", output: 1 });
+    const fine = await worker.report({ ...lease, seq: 1, name: "next", output: 1 });
+
+    expect(mismatch).toMatchObject({
+      case: "failure",
+      value: { code: "STEP_MISMATCH", retryable: false },
     });
-
-    expect(tasks).toEqual([]);
+    expect(gap).toMatchObject({ case: "failure", value: { code: "INVALID_ARGUMENT" } });
+    expect(stale).toMatchObject({ case: "failure", value: { code: "LEASE_LOST" } });
+    expect(invalid).toMatchObject({ case: "failure", value: { code: "INVALID_ARGUMENT" } });
+    expect(fine).toMatchObject({ case: "ack", value: { recorded: true } });
+    expect(worker.isEnded).toBe(false);
   });
 
-  it("rejects a stale completion with FAILED_PRECONDITION and counts it", async () => {
+  it("counts a stale completion and rejects it, leaving the run alone", async () => {
     const queue = `q-${randomUUID()}`;
-    const runId = await trigger(queue, { topic: "zombies" });
-    const task = await claimOne(queue);
-    await db.sql`
-      UPDATE tasks SET lease_expires_at = now() - interval '1 second' WHERE run_id = ${runId}`;
-    const before = await fencedCount();
+    const runId = await trigger(queue, 1);
+    const worker = connect({ queue, pull: 1 });
+    const task = await worker.next("task");
+    await expireAndReap(runId);
+    const before = (await metrics.fencedCompletions.get()).values[0]?.value ?? 0;
 
-    const error = await connectErrorOf(
-      worker.completeTask({
-        taskId: task.taskId,
-        workerId: "worker-1",
-        attempt: task.attempt,
-        output: json("late"),
-      }),
-    );
+    const reply = await worker.complete({ taskId: task.taskId, attempt: task.attempt, output: 1 });
 
-    expect(error.code).toBe(Code.FailedPrecondition);
-    expect(error.rawMessage).toMatch(/no longer held/);
-    expect(await fencedCount()).toBe(before + 1);
+    expect(reply).toMatchObject({ case: "failure", value: { code: "LEASE_LOST" } });
+    expect((await metrics.fencedCompletions.get()).values[0]?.value).toBe(before + 1);
     const [run] = await db.sql`SELECT status FROM runs WHERE id = ${runId}`;
     expect(run).toEqual({ status: "queued" });
   });
 
-  it("works over plain HTTP/1.1 JSON, with task ids as strings", async () => {
+  it("renews held leases on heartbeat and names the ones it lost", async () => {
     const queue = `q-${randomUUID()}`;
-    const runId = await trigger(queue, { topic: "curl" });
-    const post = (method: string, body: unknown) =>
-      fetch(`${server.url}/spool.v1.WorkerService/${method}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${TEST_API_KEY}` },
-        body: JSON.stringify(body),
-      });
+    const kept = await trigger(queue, 1);
+    const lost = await trigger(queue, 2);
+    const worker = connect({ queue, pull: 2 });
+    const tasks = [await worker.next("task"), await worker.next("task")];
+    const byRun = (id: string) => tasks.find((t) => t.runId === id);
+    await db.sql`
+      UPDATE tasks SET lease_expires_at = now() + interval '1 second' WHERE run_id = ${kept}`;
+    await db.sql`
+      UPDATE tasks SET lease_expires_at = now() - interval '1 second' WHERE run_id = ${lost}`;
 
-    const claimed = await post("ClaimTasks", {
-      workerId: "curl",
-      workflows: ["research-agent"],
-      maxTasks: 1,
+    const ack = await worker.heartbeat(
+      tasks.map((t) => ({ taskId: t.taskId, attempt: t.attempt })),
+    );
+
+    expect(ack.lost.map((l) => l.taskId)).toEqual([byRun(lost)?.taskId]);
+    const leases = await db.sql<{ runId: string; secondsLeft: number }[]>`
+      SELECT run_id AS "runId", extract(epoch FROM lease_expires_at - now())::float AS "secondsLeft"
+      FROM tasks WHERE queue = ${queue}`;
+    expect(leases.find((l) => l.runId === kept)?.secondsLeft).toBeGreaterThan(25);
+    // A lost lease is never revived: the reaper or another worker may already own it.
+    expect(leases.find((l) => l.runId === lost)?.secondsLeft).toBeLessThan(0);
+  });
+
+  it("does not renew a lease that another worker holds", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await trigger(queue, 1);
+    const holder = connect({ workerId: "holder", queue, pull: 1 });
+    const task = await holder.next("task");
+    await db.sql`
+      UPDATE tasks SET lease_expires_at = now() + interval '1 second' WHERE run_id = ${runId}`;
+    const intruder = connect({ workerId: "intruder", queue });
+
+    const ack = await intruder.heartbeat([{ taskId: task.taskId, attempt: task.attempt }]);
+
+    expect(ack.lost.map((l) => l.taskId)).toEqual([task.taskId]);
+    const [lease] = await db.sql<{ secondsLeft: number }[]>`
+      SELECT extract(epoch FROM lease_expires_at - now())::float AS "secondsLeft"
+      FROM tasks WHERE run_id = ${runId}`;
+    expect(lease?.secondsLeft).toBeLessThan(2);
+  });
+
+  it("hands a disconnected worker's run, with its journal, to the next worker", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await trigger(queue, 1);
+    const crashed = connect({ workerId: "crashed", queue, pull: 1 });
+    const first = await crashed.next("task");
+    await crashed.report({ taskId: first.taskId, attempt: 1, seq: 0, name: "plan", output: "p" });
+
+    await crashed.disconnect();
+    // The lease outlives the stream: a blip must not hand a running step to someone else.
+    expect(await leasedCount(queue)).toBe(1);
+    await expireAndReap(runId);
+    const next = connect({ workerId: "replacement", queue, pull: 1 });
+    const second = await next.next("task");
+
+    expect(second).toMatchObject({ runId, attempt: 2 });
+    expect(second.journal.map((e) => e.name)).toEqual(["plan"]);
+    const done = await next.complete({ taskId: second.taskId, attempt: 2, output: "ok" });
+    expect(done.case).toBe("ack");
+  });
+
+  it("lets a reconnected worker keep reporting on a lease it still holds", async () => {
+    const queue = `q-${randomUUID()}`;
+    await trigger(queue, 1);
+    const before = connect({ workerId: "w-1", queue, pull: 1 });
+    const task = await before.next("task");
+    await before.disconnect();
+
+    const after = connect({ workerId: "w-1", queue });
+    const reply = await after.report({
+      taskId: task.taskId,
+      attempt: task.attempt,
+      seq: 0,
+      name: "plan",
+      output: 1,
+    });
+
+    expect(reply).toMatchObject({ case: "ack", value: { recorded: true } });
+  });
+
+  it("works for gRPC clients too", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await trigger(queue, 1);
+    const worker = new StreamWorker(grpcTransport(server.url), {
+      workerId: "grpc",
       queue,
+      pull: 1,
+      workflows: ["research-agent"],
     });
-    const body: unknown = await claimed.json();
-    expect(body).toMatchObject({ tasks: [{ runId, attempt: 1, input: { topic: "curl" } }] });
-    // int64 travels as a JSON string, as proto3 JSON requires.
-    const [task] = z.object({ tasks: z.array(z.object({ taskId: z.string() })) }).parse(body).tasks;
+    open.push(worker);
 
-    const completed = await post("CompleteTask", {
-      taskId: task?.taskId,
-      workerId: "curl",
-      attempt: 1,
-      output: { ok: true },
-    });
+    const task = await worker.next("task");
+    const done = await worker.complete({ taskId: task.taskId, attempt: 1, output: 1 });
 
-    expect(completed.status).toBe(200);
-    const [run] = await db.sql`SELECT status, output FROM runs WHERE id = ${runId}`;
-    expect(run).toEqual({ status: "succeeded", output: { ok: true } });
+    expect(task.runId).toBe(runId);
+    expect(done.case).toBe("ack");
+  });
+
+  it("ends cleanly when the worker half-closes", async () => {
+    const worker = connect({ queue: `q-${randomUUID()}` });
+    await worker.next("ready");
+
+    worker.finish();
+
+    expect(await worker.ended).toEqual({ error: undefined });
   });
 });
 
-describe("WorkerService validation", () => {
-  const claim = { workerId: "w", workflows: ["research-agent"], maxTasks: 1 };
-  const complete = { taskId: 1n, workerId: "w", attempt: 1, output: json(1) };
-
+describe("worker stream protocol errors", () => {
   it.each([
-    ["maxTasks of 0", { ...claim, maxTasks: 0 }],
-    ["maxTasks above the batch cap", { ...claim, maxTasks: 1001 }],
-    ["an empty worker id", { ...claim, workerId: "" }],
-    ["no workflows", { ...claim, workflows: [] }],
-    ["an empty workflow", { ...claim, workflows: [""] }],
-    ["a NUL in the worker id", { ...claim, workerId: "w\u0000" }],
-  ])("rejects a claim with %s as INVALID_ARGUMENT", async (_, request) => {
-    expect(await outcomeOf(worker.claimTasks(request))).toBe(Code.InvalidArgument);
+    ["no hello first", null, { kind: { case: "pull", value: { count: 1 } } }],
+    [
+      "a second hello",
+      { workerId: "w", queue: "q" },
+      { kind: { case: "hello", value: { workerId: "w", workflows: ["w"] } } },
+    ],
+    [
+      "pulling past the limit",
+      { workerId: "w", queue: "q" },
+      { kind: { case: "pull", value: { count: 1_000_000 } } },
+    ],
+    ["a zero pull", { workerId: "w", queue: "q" }, { kind: { case: "pull", value: { count: 0 } } }],
+    [
+      "a negative pull",
+      { workerId: "w", queue: "q" },
+      { kind: { case: "pull", value: { count: -1 } } },
+    ],
+    ["an empty message", { workerId: "w", queue: "q" }, {}],
+  ] satisfies [
+    string,
+    { workerId: string; queue: string } | null,
+    Parameters<StreamWorker["send"]>[0],
+  ][])("ends the stream with INVALID_ARGUMENT on %s", async (_, hello, message) => {
+    const worker = new StreamWorker(transport(server.url), hello);
+    open.push(worker);
+    worker.send(message);
+
+    const { error } = await worker.ended;
+
+    expect(error?.code).toBe(Code.InvalidArgument);
   });
 
   it.each([
-    ["task id 0", { ...complete, taskId: 0n }],
-    ["a negative task id", { ...complete, taskId: -1n }],
-    ["attempt 0", { ...complete, attempt: 0 }],
-    ["no output", { taskId: 1n, workerId: "w", attempt: 1 }],
-    ["an output over 256 KiB", { ...complete, output: json("x".repeat(256 * 1024)) }],
-    [
-      "a NaN output",
-      {
-        ...complete,
-        output: create(ValueSchema, { kind: { case: "numberValue", value: Number.NaN } }),
+    ["an empty worker id", { workerId: "", workflows: ["w"] }],
+    ["no workflows", { workerId: "w", workflows: [] }],
+    ["a NUL in a workflow", { workerId: "w", workflows: ["w\u0000"] }],
+  ])("rejects a hello with %s", async (_, hello) => {
+    const worker = new StreamWorker(transport(server.url), hello);
+    open.push(worker);
+
+    const { error } = await worker.ended;
+
+    expect(error?.code).toBe(Code.InvalidArgument);
+    expect(error?.metadata.get("spool-error-code")).toBe("INVALID_ARGUMENT");
+  });
+
+  it.each([
+    ["no output", { output: undefined }],
+    ["an output over 256 KiB", { output: json("x".repeat(256 * 1024)) }],
+    ["a negative duration", { durationMs: -1 }],
+    ["an empty step name", { name: "" }],
+    ["task id 0", { taskId: 0n }],
+    ["attempt 0", { attempt: 0 }],
+  ])("answers a step report with %s as INVALID_ARGUMENT", async (_, overrides) => {
+    const worker = connect({ queue: `q-${randomUUID()}` });
+    worker.send({
+      kind: {
+        case: "step",
+        value: {
+          requestId: 7n,
+          taskId: 1n,
+          attempt: 1,
+          seq: 0,
+          name: "plan",
+          output: json(1),
+          durationMs: 0,
+          ...overrides,
+        },
       },
-    ],
-    ["an empty worker id", { ...complete, workerId: "" }],
-  ])("rejects a completion with %s as INVALID_ARGUMENT", async (_, request) => {
-    expect(await outcomeOf(worker.completeTask(request))).toBe(Code.InvalidArgument);
+    });
+
+    expect(await worker.reply(7n)).toMatchObject({
+      case: "failure",
+      value: { code: "INVALID_ARGUMENT", retryable: false },
+    });
   });
 
   it("requires the API key", async () => {
-    const anonymous = workerClient(server.url, { apiKey: null });
+    const worker = new StreamWorker(transport(server.url, { apiKey: null }), {
+      workerId: "w",
+      queue: "q",
+    });
 
-    expect(await outcomeOf(anonymous.claimTasks(claim))).toBe(Code.Unauthenticated);
-    expect(await outcomeOf(anonymous.completeTask(complete))).toBe(Code.Unauthenticated);
+    const { error } = await worker.ended;
+
+    expect(error?.code).toBe(Code.Unauthenticated);
+  });
+
+  it("answers an unexpected failure with a bare INTERNAL and logs it", async () => {
+    const broken = await createTestDatabase();
+    const lines: string[] = [];
+    const brokenServer = await startTestServer(broken, {
+      logger: pino({ level: "error" }, { write: (line: string) => lines.push(line) }),
+    });
+    try {
+      const { runId } = await runClient(brokenServer.url).triggerRun({
+        tenantId: "t",
+        workflow: "w",
+        queue: "q",
+        input: json(1),
+      });
+      const worker = new StreamWorker(transport(brokenServer.url), {
+        workerId: "w",
+        queue: "q",
+        pull: 1,
+      });
+      open.push(worker);
+      const task = await worker.next("task");
+      await broken.sql`ALTER TABLE steps RENAME TO steps_gone`;
+
+      const reply = await worker.report({
+        taskId: task.taskId,
+        attempt: 1,
+        seq: 0,
+        name: "x",
+        output: 1,
+      });
+
+      expect(reply).toMatchObject({
+        case: "failure",
+        value: { code: "INTERNAL", message: "internal error" },
+      });
+      expect(lines.join("\n")).toContain("steps");
+      expect(runId).toBeTruthy();
+    } finally {
+      await Promise.all(open.splice(0).map((w) => w.disconnect()));
+      await brokenServer.close();
+      await broken.drop();
+    }
   });
 });
 
-describe("WorkerService.ReportStep", () => {
-  it("journals steps and hands them to the worker that takes over the run", async () => {
-    const queue = `q-${randomUUID()}`;
-    const runId = await trigger(queue, { topic: "replay" });
-    const first = await claimOne(queue, "worker-1");
-    const lease = { taskId: first.taskId, workerId: "worker-1", attempt: first.attempt };
+describe("engine shutdown", () => {
+  it("ends every worker stream cleanly, so workers reconnect elsewhere", async () => {
+    const stopping = new AbortController();
+    const local = await startTestServer(db, { stopping: stopping.signal });
+    const workers = Array.from(
+      { length: 3 },
+      (_, n) =>
+        new StreamWorker(transport(local.url), { workerId: `w-${String(n)}`, queue: "q", pull: 1 }),
+    );
+    open.push(...workers);
+    await Promise.all(workers.map((w) => w.next("ready")));
 
-    const recorded = await worker.reportStep({
-      ...lease,
-      seq: 0,
-      name: "plan",
-      output: json({ queries: 2 }),
-      durationMs: 120,
-    });
-    const repeated = await worker.reportStep({
-      ...lease,
-      seq: 0,
-      name: "plan",
-      output: json({ queries: 2 }),
-      durationMs: 120,
-    });
-    await db.sql`
-      UPDATE tasks SET lease_expires_at = now() - interval '1 second' WHERE run_id = ${runId}`;
-    await db.sql`UPDATE tasks SET lease_owner = NULL, lease_expires_at = NULL WHERE run_id = ${runId}`;
-    const second = await claimOne(queue, "worker-2");
+    stopping.abort();
 
-    expect(recorded.recorded).toBe(true);
-    expect(repeated.recorded).toBe(false);
-    expect(second.attempt).toBe(2);
-    expect(second.journal.map((entry) => ({ seq: entry.seq, name: entry.name }))).toEqual([
-      { seq: 0, name: "plan" },
-    ]);
-    const [entry] = second.journal;
-    expect(entry?.output === undefined ? undefined : toJson(ValueSchema, entry.output)).toEqual({
-      queries: 2,
-    });
+    const outcomes = await Promise.all(workers.map((w) => w.ended));
+    expect(outcomes.every((o) => o.error === undefined)).toBe(true);
+    await local.close();
   });
 
-  it("tells a stale worker and a changed workflow apart by the spool-error-code header", async () => {
+  it("stops claiming once shutdown begins", async () => {
     const queue = `q-${randomUUID()}`;
-    await trigger(queue, 1);
-    const task = await claimOne(queue);
-    const report = { taskId: task.taskId, attempt: task.attempt, output: json(1), durationMs: 0 };
-    await worker.reportStep({ ...report, workerId: "worker-1", seq: 0, name: "plan" });
+    const stopping = new AbortController();
+    const local = await startTestServer(db, { stopping: stopping.signal });
+    const worker = new StreamWorker(transport(local.url), { workerId: "w", queue, pull: 5 });
+    open.push(worker);
+    await worker.next("ready");
 
-    const mismatch = await connectErrorOf(
-      worker.reportStep({ ...report, workerId: "worker-1", seq: 0, name: "renamed" }),
-    );
-    const stale = await connectErrorOf(
-      worker.reportStep({ ...report, workerId: "someone-else", seq: 1, name: "next" }),
-    );
-    const gap = await connectErrorOf(
-      worker.reportStep({ ...report, workerId: "worker-1", seq: 5, name: "later" }),
-    );
+    stopping.abort();
+    await worker.ended;
+    await runClient(server.url).triggerRun({ tenantId: "t", workflow: "w", queue, input: json(1) });
 
-    expect(mismatch.code).toBe(Code.FailedPrecondition);
-    expect(mismatch.metadata.get("spool-error-code")).toBe("STEP_MISMATCH");
-    expect(stale.code).toBe(Code.FailedPrecondition);
-    expect(stale.metadata.get("spool-error-code")).toBe("LEASE_LOST");
-    expect(gap.code).toBe(Code.InvalidArgument);
-    expect(gap.metadata.get("spool-error-code")).toBe("INVALID_ARGUMENT");
-  });
-
-  const report = {
-    taskId: 1n,
-    workerId: "w",
-    attempt: 1,
-    seq: 0,
-    name: "plan",
-    output: json(1),
-    durationMs: 0,
-  };
-
-  it.each([
-    ["a negative seq", { ...report, seq: -1 }],
-    ["an empty step name", { ...report, name: "" }],
-    ["a step name over 128 characters", { ...report, name: "x".repeat(129) }],
-    ["a negative duration", { ...report, durationMs: -1 }],
-    ["no output", { ...report, output: undefined }],
-    ["an output over 256 KiB", { ...report, output: json("x".repeat(256 * 1024)) }],
-    ["task id 0", { ...report, taskId: 0n }],
-    ["attempt 0", { ...report, attempt: 0 }],
-  ])("rejects a report with %s as INVALID_ARGUMENT", async (_, request) => {
-    expect(await outcomeOf(worker.reportStep(request))).toBe(Code.InvalidArgument);
+    // A dispatcher left running would claim within one 10 ms poll; give it twenty.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await leasedCount(queue)).toBe(0);
+    expect(worker.tasks()).toEqual([]);
+    await local.close();
   });
 });

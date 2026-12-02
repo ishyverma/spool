@@ -4,37 +4,95 @@ package spool.v1;
 
 import "google/protobuf/struct.proto";
 
-// Lets a worker take runs and report their results. Temporary unary form for the walking
-// skeleton; the bidirectional worker stream replaces it (DECISIONS.md D18).
+// The worker protocol: one long-lived bidirectional stream per worker process.
 service WorkerService {
-  // Leases up to max_tasks runnable tasks to the worker. Returns an empty list when nothing
-  // is ready; never waits for work.
-  rpc ClaimTasks(ClaimTasksRequest) returns (ClaimTasksResponse) {}
-  // Finishes a run with its output. Fenced: rejected with FAILED_PRECONDITION unless the
-  // worker still holds the lease for this attempt, so a late worker cannot overwrite the
-  // work of the one that replaced it.
-  rpc CompleteTask(CompleteTaskRequest) returns (CompleteTaskResponse) {}
-  // Records one finished step in the run's journal and extends the lease. Fenced like
-  // CompleteTask. Repeating a recorded step under the same name is acknowledged without
-  // change, so a retry after a lost reply is safe; a different name at a recorded seq is
-  // rejected with FAILED_PRECONDITION. Errors carry a `spool-error-code` header
-  // (LEASE_LOST, STEP_MISMATCH, INVALID_ARGUMENT, ...).
-  rpc ReportStep(ReportStepRequest) returns (ReportStepResponse) {}
+  // The worker opens the stream with a Hello and pulls tasks as it frees slots; the
+  // engine pushes at most as many tasks as were pulled. Step reports, completions and
+  // heartbeats travel on the same stream and are answered by request_id. When the stream
+  // closes, the worker's leases are left to expire; the worker can reconnect to any engine
+  // and keep reporting, because every call is fenced by worker id and attempt, not by
+  // stream. Needs HTTP/2 (Connect or gRPC).
+  rpc Connect(stream ConnectRequest) returns (stream ConnectResponse) {}
 }
 
-message ClaimTasksRequest {
-  // Identifies the lease holder; completions must present the same id.
+message ConnectRequest {
+  oneof kind {
+    // Must be the first message, and only the first.
+    Hello hello = 1;
+    Pull pull = 2;
+    StepReport step = 3;
+    Completion completion = 4;
+    Heartbeat heartbeat = 5;
+  }
+}
+
+message Hello {
+  // Identifies the lease holder. Stable across reconnects of one worker process.
   string worker_id = 1;
   // Workflows this worker can run; at least one.
   repeated string workflows = 2;
-  // The worker's free slots, so nothing is claimed that cannot start. 1 to 1000.
-  int32 max_tasks = 3;
   // Defaults to "default".
-  optional string queue = 4;
+  optional string queue = 3;
+  // Initial free slots, as if followed by a Pull with this count. May be 0.
+  int32 pull = 4;
 }
 
-message ClaimTasksResponse {
-  repeated ClaimedTask tasks = 1;
+// Asks for up to `count` more tasks: the worker has that many more free slots.
+message Pull {
+  int32 count = 1;
+}
+
+// Records one finished step. Answered with an Ack (recorded is false when the step was
+// already recorded under the same name) or a Failure.
+message StepReport {
+  uint64 request_id = 1;
+  int64 task_id = 2;
+  int32 attempt = 3;
+  // Position of the step in the run, from 0; must be the next one or a recorded one.
+  int32 seq = 4;
+  // Stable across replays; checked against the journal.
+  string name = 5;
+  // Any JSON value, at most 256 KiB; required.
+  google.protobuf.Value output = 6;
+  // How long the step ran; a duration, so worker clock skew cannot distort timelines.
+  int32 duration_ms = 7;
+}
+
+// Finishes a run with its output. Answered with an Ack or a Failure.
+message Completion {
+  uint64 request_id = 1;
+  int64 task_id = 2;
+  int32 attempt = 3;
+  // Any JSON value, at most 256 KiB; required.
+  google.protobuf.Value output = 4;
+}
+
+// Renews the listed leases. Answered with a HeartbeatAck naming the ones that were lost.
+message Heartbeat {
+  uint64 request_id = 1;
+  repeated LeaseRef leases = 2;
+}
+
+message LeaseRef {
+  int64 task_id = 1;
+  int32 attempt = 2;
+}
+
+message ConnectResponse {
+  oneof kind {
+    // Always the first message.
+    Ready ready = 1;
+    ClaimedTask task = 2;
+    Ack ack = 3;
+    Failure failure = 4;
+    HeartbeatAck heartbeat_ack = 5;
+  }
+}
+
+message Ready {
+  int32 lease_ms = 1;
+  // Send a Heartbeat at least this often while holding leases.
+  int32 heartbeat_interval_ms = 2;
 }
 
 message ClaimedTask {
@@ -42,7 +100,7 @@ message ClaimedTask {
   string run_id = 2;
   string tenant_id = 3;
   string workflow = 4;
-  // Fencing token: CompleteTask must present it.
+  // Fencing token: step reports and the completion must present it.
   int32 attempt = 5;
   google.protobuf.Value input = 6;
   // Steps already recorded for this run, in seq order from 0. The worker replays these
@@ -56,32 +114,26 @@ message JournalEntry {
   google.protobuf.Value output = 3;
 }
 
-message CompleteTaskRequest {
-  int64 task_id = 1;
-  string worker_id = 2;
-  int32 attempt = 3;
-  // Any JSON value, at most 256 KiB; required.
-  google.protobuf.Value output = 4;
+message Ack {
+  uint64 request_id = 1;
+  // False when a step report changed nothing because the step was already recorded.
+  bool recorded = 2;
 }
 
-message CompleteTaskResponse {}
-
-message ReportStepRequest {
-  int64 task_id = 1;
-  string worker_id = 2;
-  int32 attempt = 3;
-  // Position of the step in the run, from 0; must be the next one or a recorded one.
-  int32 seq = 4;
-  // Stable across replays; checked against the journal.
-  string name = 5;
-  // Any JSON value, at most 256 KiB; required.
-  google.protobuf.Value output = 6;
-  // How long the step ran. A duration rather than worker timestamps, so worker clock
-  // skew cannot distort the timeline.
-  int32 duration_ms = 7;
+// A request failed; the stream stays open.
+message Failure {
+  uint64 request_id = 1;
+  // Stable code: LEASE_LOST (drop the task), STEP_MISMATCH (the workflow changed
+  // mid-run), INVALID_ARGUMENT, DATABASE_UNAVAILABLE (retry), INTERNAL.
+  string code = 2;
+  string message = 3;
+  // True when the same request may succeed if sent again.
+  bool retryable = 4;
 }
 
-message ReportStepResponse {
-  // False when the step was already recorded and this report changed nothing.
-  bool recorded = 1;
+message HeartbeatAck {
+  uint64 request_id = 1;
+  // Leases that were not renewed because they expired, were reclaimed or finished. Stop
+  // working on these: any further report for them will be rejected.
+  repeated LeaseRef lost = 2;
 }

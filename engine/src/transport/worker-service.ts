@@ -1,158 +1,264 @@
-import type { ConnectRouter } from "@connectrpc/connect";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { ConnectRouter, HandlerContext } from "@connectrpc/connect";
 import {
   WorkerService,
-  type ClaimTasksRequest,
-  type CompleteTaskRequest,
-  type ReportStepRequest,
+  type ConnectRequest,
+  type ConnectResponseSchema,
+  type Hello,
 } from "@spool/proto/spool/v1/workers_pb";
 import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import { z } from "zod";
-import { LeaseLostError, StepMismatchError } from "../domain/errors.js";
+import { InvalidArgumentError, LeaseLostError, StepMismatchError } from "../domain/errors.js";
 import type { EngineMetrics } from "../observability/metrics.js";
-import { claimTasksForWorker, type ClaimTasksCommand } from "../services/claim-tasks.js";
-import { completeTask, type CompleteTaskCommand } from "../services/complete-task.js";
-import { reportStep, type ReportStepCommand } from "../services/report-step.js";
+import type { TaskAssignment } from "../services/claim-tasks.js";
+import { WorkerSession, type LeaseRef } from "../services/worker-session.js";
 import { MAX_CLAIM_BATCH } from "../store/tasks.js";
+import { Channel } from "./channel.js";
+import { toConnectError, toFailure } from "./errors.js";
 import { jsonAsValue, name, parseOrThrow, payload, valueAsJson } from "./validation.js";
+
+type Response = MessageInitShape<typeof ConnectResponseSchema>;
+type Request = ConnectRequest["kind"];
 
 /** More workflows than any worker plausibly runs; bounds the claim query's array. */
 const MAX_WORKFLOWS_PER_WORKER = 256;
-
 /** Postgres bigint: larger task ids cannot exist and would fail the cast. */
 const MAX_TASK_ID = 2n ** 63n - 1n;
 
-const claimTasksSchema = z.object({
+const taskId = z.bigint().min(1n).max(MAX_TASK_ID).transform(String);
+const attempt = z.number().int().min(1);
+
+const helloSchema = z.object({
   workerId: name,
   workflows: z.array(name).min(1).max(MAX_WORKFLOWS_PER_WORKER),
-  maxTasks: z.number().int().min(1).max(MAX_CLAIM_BATCH),
   queue: name.default("default"),
+  pull: z.number().int().min(0),
 });
 
-const completeTaskSchema = z.object({
-  taskId: z.bigint().min(1n).max(MAX_TASK_ID),
-  workerId: name,
-  attempt: z.number().int().min(1),
-  output: payload,
-});
-
-const reportStepSchema = z.object({
-  taskId: z.bigint().min(1n).max(MAX_TASK_ID),
-  workerId: name,
-  attempt: z.number().int().min(1),
+const stepSchema = z.object({
+  taskId,
+  attempt,
   seq: z.number().int().min(0),
   name,
   output: payload,
   durationMs: z.number().int().min(0),
 });
 
-function parseClaimTasks(request: ClaimTasksRequest): ClaimTasksCommand {
-  return parseOrThrow(claimTasksSchema, {
-    workerId: request.workerId,
-    workflows: request.workflows,
-    maxTasks: request.maxTasks,
-    queue: request.queue,
-  });
-}
+const completionSchema = z.object({ taskId, attempt, output: payload });
 
-function parseCompleteTask(request: CompleteTaskRequest): CompleteTaskCommand {
-  const parsed = parseOrThrow(completeTaskSchema, {
-    taskId: request.taskId,
-    workerId: request.workerId,
-    attempt: request.attempt,
-    output: valueAsJson(request.output, "output"),
-  });
-  return { ...parsed, taskId: parsed.taskId.toString() };
-}
-
-function parseReportStep(request: ReportStepRequest): ReportStepCommand {
-  const parsed = parseOrThrow(reportStepSchema, {
-    taskId: request.taskId,
-    workerId: request.workerId,
-    attempt: request.attempt,
-    seq: request.seq,
-    name: request.name,
-    output: valueAsJson(request.output, "output"),
-    durationMs: request.durationMs,
-  });
-  return { ...parsed, taskId: parsed.taskId.toString() };
-}
+const heartbeatSchema = z.object({
+  leases: z.array(z.object({ taskId, attempt })).max(MAX_CLAIM_BATCH),
+});
 
 export interface WorkerServiceDeps {
   readonly sql: Sql;
   readonly metrics: EngineMetrics;
   readonly logger: Logger;
-  /** How long a claim holds a task before another worker may take it. */
   readonly leaseMs: number;
+  readonly pollIntervalMs: number;
+  /** Aborted when the engine shuts down: every stream stops claiming and ends. */
+  readonly stopping: AbortSignal;
 }
 
-/** The temporary unary worker API (D18). Not shed by admission control: claiming drains the queue. */
+function taskMessage(task: TaskAssignment): Response {
+  return {
+    kind: {
+      case: "task",
+      value: {
+        taskId: BigInt(task.taskId),
+        runId: task.runId,
+        tenantId: task.tenantId,
+        workflow: task.workflow,
+        attempt: task.attempt,
+        input: jsonAsValue(task.input),
+        journal: task.journal.map((entry) => ({
+          seq: entry.seq,
+          name: entry.name,
+          output: jsonAsValue(entry.output),
+        })),
+      },
+    },
+  };
+}
+
+function leaseMessage(lease: LeaseRef) {
+  return { taskId: BigInt(lease.taskId), attempt: lease.attempt };
+}
+
 export function registerWorkerService(router: ConnectRouter, deps: WorkerServiceDeps): void {
   router.service(WorkerService, {
-    async claimTasks(request) {
-      const command = parseClaimTasks(request);
-      const tasks = await claimTasksForWorker(deps.sql, command, deps.leaseMs);
-      for (const task of tasks) {
-        deps.logger.debug(
-          {
-            runId: task.runId,
-            taskId: task.taskId,
-            attempt: task.attempt,
-            workerId: command.workerId,
-          },
-          "task claimed",
-        );
-      }
-      return {
-        tasks: tasks.map((task) => ({
-          taskId: BigInt(task.taskId),
-          runId: task.runId,
-          tenantId: task.tenantId,
-          workflow: task.workflow,
-          attempt: task.attempt,
-          input: jsonAsValue(task.input),
-          journal: task.journal.map((entry) => ({
-            seq: entry.seq,
-            name: entry.name,
-            output: jsonAsValue(entry.output),
-          })),
-        })),
-      };
-    },
-
-    async reportStep(request) {
-      const command = parseReportStep(request);
-      const log = {
-        taskId: command.taskId,
-        attempt: command.attempt,
-        stepSeq: command.seq,
-        workerId: command.workerId,
-      };
+    async *connect(requests, context) {
       try {
-        const result = await reportStep(deps, command);
-        deps.logger.debug({ ...log, recorded: result.recorded }, "step reported");
-        return result;
+        yield* serve(deps, requests, context);
       } catch (error) {
-        if (error instanceof LeaseLostError) deps.logger.warn(log, "stale step report rejected");
-        // A deploy changed a workflow under a running run: the operator must act.
-        if (error instanceof StepMismatchError)
-          deps.logger.error(log, "step does not match journal");
-        throw error;
-      }
-    },
-
-    async completeTask(request) {
-      const command = parseCompleteTask(request);
-      const log = { taskId: command.taskId, attempt: command.attempt, workerId: command.workerId };
-      try {
-        const { runId } = await completeTask(deps, command);
-        deps.logger.debug({ ...log, runId }, "run succeeded");
-        return {};
-      } catch (error) {
-        // Expected whenever a worker stalls or dies; a steady stream means leases are too short.
-        if (error instanceof LeaseLostError) deps.logger.warn(log, "stale completion rejected");
-        throw error;
+        throw toConnectError(error, deps.logger, "Connect");
       }
     },
   });
+}
+
+/**
+ * One worker stream. Two producers feed the outgoing side: the session's dispatcher,
+ * which pushes tasks as the worker pulls them, and the request reader, which answers each
+ * request in order. The stream ends when the worker half-closes or disconnects, or when
+ * the engine stops; either way the dispatcher stops first and the request in progress
+ * finishes, so nothing is claimed or committed that the worker is not told about while
+ * the connection is up.
+ */
+async function* serve(
+  deps: WorkerServiceDeps,
+  requests: AsyncIterable<ConnectRequest>,
+  context: HandlerContext,
+): AsyncGenerator<Response> {
+  const iterator = requests[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  if (first.done === true) return;
+  if (first.value.kind.case !== "hello") {
+    throw new InvalidArgumentError("the first message must be a hello");
+  }
+  const session = openSession(deps, first.value.kind.value);
+  const log = deps.logger.child({ workerId: session.identity.workerId });
+  log.info(
+    { workflows: session.identity.workflows, queue: session.identity.queue },
+    "worker connected",
+  );
+
+  const outbox = new Channel<Response>();
+  const readerDone = new AbortController();
+  const closing = AbortSignal.any([context.signal, deps.stopping, readerDone.signal]);
+  let inFlight: Promise<unknown> = Promise.resolve();
+
+  outbox.push({
+    kind: {
+      case: "ready",
+      value: { leaseMs: deps.leaseMs, heartbeatIntervalMs: Math.floor(deps.leaseMs / 3) },
+    },
+  });
+  const dispatcher = session.dispatch(closing, (task) => outbox.push(taskMessage(task)));
+
+  const reader = (async () => {
+    for (;;) {
+      const next = await iterator.next();
+      if (next.done === true) return;
+      const pending = answer(session, next.value.kind, log);
+      inFlight = pending;
+      const reply = await pending;
+      if (reply !== undefined) outbox.push(reply);
+    }
+  })();
+  reader.then(
+    () => {
+      readerDone.abort();
+    },
+    (error: unknown) => {
+      // A protocol violation or a broken connection: end the stream with that error.
+      outbox.close(error instanceof Error ? error : new Error(String(error)));
+      readerDone.abort();
+    },
+  );
+  // Ends the stream gracefully once claiming has stopped and the current answer is sent.
+  const finish = () => {
+    void Promise.allSettled([dispatcher, inFlight]).then(() => {
+      outbox.close();
+    });
+  };
+  if (closing.aborted) finish();
+  else closing.addEventListener("abort", finish, { once: true });
+
+  try {
+    yield* outbox;
+  } finally {
+    readerDone.abort();
+    await dispatcher;
+    log.info({ reason: closeReason(context.signal, deps.stopping) }, "worker disconnected");
+  }
+}
+
+function closeReason(client: AbortSignal, stopping: AbortSignal): string {
+  if (stopping.aborted) return "engine stopping";
+  if (client.aborted) return "connection closed";
+  return "worker finished";
+}
+
+function openSession(deps: WorkerServiceDeps, hello: Hello): WorkerSession {
+  const parsed = parseOrThrow(helloSchema, {
+    workerId: hello.workerId,
+    workflows: hello.workflows,
+    queue: hello.queue,
+    pull: hello.pull,
+  });
+  return new WorkerSession(
+    deps,
+    { workerId: parsed.workerId, queue: parsed.queue, workflows: parsed.workflows },
+    parsed.pull,
+  );
+}
+
+/**
+ * Answers one request. Problems with a single request become a Failure and the stream
+ * goes on; breaking the protocol itself (a second hello, an empty message, a bad pull)
+ * throws and ends the stream.
+ */
+async function answer(
+  session: WorkerSession,
+  request: Request,
+  log: Logger,
+): Promise<Response | undefined> {
+  switch (request.case) {
+    case "hello":
+      throw new InvalidArgumentError("hello may only be sent once, first");
+    case undefined:
+      throw new InvalidArgumentError("message has no kind set");
+    case "pull":
+      session.pull(request.value.count);
+      return undefined;
+    case "step": {
+      const { requestId } = request.value;
+      const context = { taskId: String(request.value.taskId), stepSeq: request.value.seq };
+      try {
+        const step = parseOrThrow(stepSchema, {
+          ...request.value,
+          output: valueAsJson(request.value.output, "output"),
+        });
+        const { recorded } = await session.reportStep(step);
+        return { kind: { case: "ack", value: { requestId, recorded } } };
+      } catch (error) {
+        return failure(requestId, error, log.child(context), "StepReport");
+      }
+    }
+    case "completion": {
+      const { requestId } = request.value;
+      try {
+        const completion = parseOrThrow(completionSchema, {
+          ...request.value,
+          output: valueAsJson(request.value.output, "output"),
+        });
+        await session.complete(completion);
+        return { kind: { case: "ack", value: { requestId, recorded: true } } };
+      } catch (error) {
+        return failure(requestId, error, log, "Completion");
+      }
+    }
+    case "heartbeat": {
+      const { requestId } = request.value;
+      try {
+        const { leases } = parseOrThrow(heartbeatSchema, { leases: request.value.leases });
+        const lost = await session.heartbeat(leases);
+        return {
+          kind: { case: "heartbeatAck", value: { requestId, lost: lost.map(leaseMessage) } },
+        };
+      } catch (error) {
+        return failure(requestId, error, log, "Heartbeat");
+      }
+    }
+  }
+}
+
+function failure(requestId: bigint, error: unknown, log: Logger, procedure: string): Response {
+  // Expected whenever a worker stalls or dies; a steady stream means leases are too short.
+  if (error instanceof LeaseLostError) log.warn("stale request rejected: lease lost");
+  // A deploy changed a workflow under a running run: an operator must act.
+  if (error instanceof StepMismatchError) log.error("step does not match the journal");
+  return { kind: { case: "failure", value: { requestId, ...toFailure(error, log, procedure) } } };
 }

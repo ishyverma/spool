@@ -1,8 +1,8 @@
-import { createClient, type Client, type Interceptor } from "@connectrpc/connect";
-import { createConnectTransport } from "@connectrpc/connect-node";
+import { createClient, type Client, type Interceptor, type Transport } from "@connectrpc/connect";
+import { createConnectTransport, createGrpcTransport } from "@connectrpc/connect-node";
 import { RunService } from "@spool/proto/spool/v1/runs_pb";
-import { WorkerService } from "@spool/proto/spool/v1/workers_pb";
 import { pino, type Logger } from "pino";
+import type { Sql } from "postgres";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import { startServer, type RunningServer } from "../../src/transport/server.js";
@@ -15,6 +15,12 @@ export interface TestServerOptions {
   readonly admission?: AdmissionControl;
   readonly metrics?: EngineMetrics;
   readonly leaseMs?: number;
+  /** How often a worker stream with free slots polls for tasks; short by default in tests. */
+  readonly pollIntervalMs?: number;
+  /** Aborting it ends every worker stream, as engine shutdown does. */
+  readonly stopping?: AbortSignal;
+  /** Defaults to the test database's pool; chaos tests pass a pool whose connections get killed. */
+  readonly sql?: Sql;
   readonly drainTimeoutMs?: number;
   readonly protocolDetectTimeoutMs?: number;
 }
@@ -24,12 +30,14 @@ export function startTestServer(
   options: TestServerOptions = {},
 ): Promise<RunningServer> {
   return startServer({
-    sql: db.sql,
+    sql: options.sql ?? db.sql,
     logger: options.logger ?? pino({ level: "silent" }),
     admission:
       options.admission ?? new AdmissionControl({ maxQueueDepth: 1_000_000, retryAfterSeconds: 1 }),
     metrics: options.metrics ?? createMetrics(),
     leaseMs: options.leaseMs ?? 30_000,
+    pollIntervalMs: options.pollIntervalMs ?? 10,
+    stopping: options.stopping ?? new AbortController().signal,
     apiKey: TEST_API_KEY,
     host: "127.0.0.1",
     port: 0,
@@ -52,7 +60,7 @@ interface ClientOptions {
   readonly apiKey?: string | null;
 }
 
-function transport(url: string, options: ClientOptions) {
+export function transport(url: string, options: ClientOptions = {}): Transport {
   const apiKey = options.apiKey === undefined ? TEST_API_KEY : options.apiKey;
   return createConnectTransport({
     baseUrl: url,
@@ -66,9 +74,11 @@ export function runClient(url: string, options: ClientOptions = {}): Client<type
   return createClient(RunService, transport(url, options));
 }
 
-export function workerClient(
-  url: string,
-  options: ClientOptions = {},
-): Client<typeof WorkerService> {
-  return createClient(WorkerService, transport(url, options));
+/** gRPC proper, as a Go or Python gRPC client would speak it. */
+export function grpcTransport(url: string, options: ClientOptions = {}): Transport {
+  const apiKey = options.apiKey === undefined ? TEST_API_KEY : options.apiKey;
+  return createGrpcTransport({
+    baseUrl: url,
+    interceptors: apiKey === null ? [] : [withApiKey(apiKey)],
+  });
 }

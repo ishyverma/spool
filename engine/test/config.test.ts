@@ -26,6 +26,7 @@ describe("loadConfig", () => {
       dbPoolSize: 10,
       leaseMs: 30_000,
       reaperIntervalMs: 500,
+      pollIntervalMs: 250,
       logLevel: "info",
     });
   });
@@ -40,6 +41,7 @@ describe("loadConfig", () => {
       SPOOL_DB_POOL_SIZE: "4",
       SPOOL_LEASE_SECONDS: "5",
       SPOOL_REAPER_INTERVAL_MS: "250",
+      SPOOL_POLL_INTERVAL_MS: "50",
       SPOOL_LOG_LEVEL: "debug",
     });
 
@@ -51,6 +53,7 @@ describe("loadConfig", () => {
       dbPoolSize: 4,
       leaseMs: 5000,
       reaperIntervalMs: 250,
+      pollIntervalMs: 50,
       logLevel: "debug",
     });
   });
@@ -80,6 +83,8 @@ describe("loadConfig", () => {
     ["SPOOL_LEASE_SECONDS", { SPOOL_LEASE_SECONDS: "3601" }],
     ["SPOOL_REAPER_INTERVAL_MS", { SPOOL_REAPER_INTERVAL_MS: "9" }],
     ["SPOOL_REAPER_INTERVAL_MS", { SPOOL_REAPER_INTERVAL_MS: "60001" }],
+    ["SPOOL_POLL_INTERVAL_MS", { SPOOL_POLL_INTERVAL_MS: "9" }],
+    ["SPOOL_POLL_INTERVAL_MS", { SPOOL_POLL_INTERVAL_MS: "10001" }],
   ])("refuses to start on a bad %s", (variable, overrides) => {
     const error = loadFailure({ ...valid, ...overrides });
 

@@ -7,7 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
 import { connectErrorOf } from "../support/errors.js";
 import { spawnEngine } from "../support/engine-process.js";
-import { runClient, TEST_API_KEY, workerClient } from "../support/server.js";
+import { runClient, TEST_API_KEY, transport } from "../support/server.js";
+import { StreamWorker } from "../support/stream-worker.js";
 import { waitFor } from "../support/wait.js";
 
 let db: TestDatabase;
@@ -134,12 +135,21 @@ describe("engine process", () => {
       ...env(),
       SPOOL_LEASE_SECONDS: "1",
       SPOOL_REAPER_INTERVAL_MS: "100",
+      SPOOL_POLL_INTERVAL_MS: "20",
     });
     const url = await engine.listening();
     const queue = `q-${randomUUID()}`;
-    const worker = workerClient(url);
-    const claim = (workerId: string) =>
-      worker.claimTasks({ workerId, workflows: ["w"], maxTasks: 1, queue });
+    const workers: StreamWorker[] = [];
+    const connect = (workerId: string) => {
+      const worker = new StreamWorker(transport(url), {
+        workerId,
+        queue,
+        workflows: ["w"],
+        pull: 1,
+      });
+      workers.push(worker);
+      return worker;
+    };
 
     try {
       const { runId } = await runClient(url).triggerRun({
@@ -148,40 +158,99 @@ describe("engine process", () => {
         queue,
         input,
       });
-      const [crashed] = (await claim("crashed-worker")).tasks;
-      const claimedAt = performance.now();
-      // The first worker dies here: it never completes and never heartbeats.
-      let replacement: Awaited<ReturnType<typeof claim>>["tasks"][number] | undefined;
-      await waitFor(async () => {
-        [replacement] = (await claim("replacement-worker")).tasks;
-        return replacement !== undefined;
-      }, "another worker to receive the run");
-      const recoveredAfterMs = performance.now() - claimedAt;
+      const crashed = connect("crashed-worker");
+      const first = await crashed.next("task");
+      await crashed.report({ taskId: first.taskId, attempt: 1, seq: 0, name: "plan", output: 1 });
+      // The worker dies: no more heartbeats, no completion, connection gone.
+      await crashed.disconnect();
+      const diedAt = performance.now();
+      const replacement = connect("replacement-worker");
+      const second = await replacement.next("task");
+      const recoveredAfterMs = performance.now() - diedAt;
 
-      expect(crashed?.runId).toBe(runId);
-      expect(replacement).toMatchObject({ runId, attempt: 2 });
+      expect(second).toMatchObject({ runId, attempt: 2 });
+      expect(second.journal.map((entry) => entry.name)).toEqual(["plan"]);
       expect(recoveredAfterMs).toBeLessThan(2000);
-      const late = await connectErrorOf(
-        worker.completeTask({
-          taskId: crashed?.taskId ?? 0n,
-          workerId: "crashed-worker",
-          attempt: 1,
-          output: input,
-        }),
-      );
-      expect(late.code).toBe(Code.FailedPrecondition);
-      await worker.completeTask({
-        taskId: replacement?.taskId ?? 0n,
-        workerId: "replacement-worker",
-        attempt: 2,
-        output: input,
-      });
+      const done = await replacement.complete({ taskId: second.taskId, attempt: 2, output: 1 });
+      expect(done.case).toBe("ack");
       const [run] = await db.sql`SELECT status FROM runs WHERE id = ${runId}`;
       expect(run).toEqual({ status: "succeeded" });
     } finally {
+      await Promise.all(workers.map((w) => w.disconnect()));
       engine.child.kill("SIGTERM");
     }
     // A clean exit also proves the reaper's timer was cleared on shutdown.
+    expect(await engine.exited).toBe(0);
+  });
+
+  it("keeps a step that outlives the lease alive while the worker heartbeats", async () => {
+    const engine = spawnEngine({
+      ...env(),
+      SPOOL_LEASE_SECONDS: "1",
+      SPOOL_REAPER_INTERVAL_MS: "50",
+      SPOOL_POLL_INTERVAL_MS: "20",
+    });
+    const url = await engine.listening();
+    const queue = `q-${randomUUID()}`;
+    const busy = new StreamWorker(transport(url), {
+      workerId: "busy",
+      queue,
+      workflows: ["w"],
+      pull: 1,
+    });
+    let idle: StreamWorker | undefined;
+
+    try {
+      await runClient(url).triggerRun({ tenantId: "t", workflow: "w", queue, input });
+      const task = await busy.next("task");
+      const ready = await busy.next("ready");
+      // Connected only now, so the busy worker certainly holds the run: this worker gets
+      // it only if the busy worker's lease is ever lost.
+      idle = new StreamWorker(transport(url), {
+        workerId: "idle",
+        queue,
+        workflows: ["w"],
+        pull: 1,
+      });
+      const lease = { taskId: task.taskId, attempt: task.attempt };
+      // A 3 s step under a 1 s lease, heartbeating as Ready says to.
+      const until = performance.now() + 3000;
+      while (performance.now() < until) {
+        const ack = await busy.heartbeat([lease]);
+        expect(ack.lost).toEqual([]);
+        await new Promise((resolve) => setTimeout(resolve, ready.heartbeatIntervalMs));
+      }
+
+      const done = await busy.complete({ ...lease, output: "finished" });
+
+      expect(done.case).toBe("ack");
+      expect(idle.tasks()).toEqual([]);
+    } finally {
+      await Promise.all([busy.disconnect(), idle?.disconnect()]);
+      engine.child.kill("SIGTERM");
+      await engine.exited;
+    }
+  });
+
+  it("ends worker streams and exits 0 on SIGTERM with workers connected", async () => {
+    const engine = spawnEngine(env());
+    const url = await engine.listening();
+    const workers = Array.from(
+      { length: 3 },
+      (_, n) =>
+        new StreamWorker(transport(url), {
+          workerId: `w-${String(n)}`,
+          queue: `q-${randomUUID()}`,
+          workflows: ["w"],
+          pull: 1,
+        }),
+    );
+    await Promise.all(workers.map((w) => w.next("ready")));
+
+    engine.child.kill("SIGTERM");
+
+    const outcomes = await Promise.all(workers.map((w) => w.ended));
+    expect(outcomes.map((o) => o.error)).toEqual([undefined, undefined, undefined]);
     expect(await engine.exited).toBe(0);
   });
 });

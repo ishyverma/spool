@@ -1,0 +1,164 @@
+import { setTimeout as delay } from "node:timers/promises";
+import type { Logger } from "pino";
+import type { Sql } from "postgres";
+import { DatabaseUnavailableError, InvalidArgumentError } from "../domain/errors.js";
+import type { JsonValue } from "../domain/json.js";
+import type { EngineMetrics } from "../observability/metrics.js";
+import { isDatabaseUnavailable } from "../store/errors.js";
+import { MAX_CLAIM_BATCH, renewLeases } from "../store/tasks.js";
+import { claimTasksForWorker, type TaskAssignment } from "./claim-tasks.js";
+import { completeTask } from "./complete-task.js";
+import { reportStep } from "./report-step.js";
+
+/** Most tasks a worker may have asked for and not yet received. */
+export const MAX_OUTSTANDING_PULL = MAX_CLAIM_BATCH;
+
+export interface WorkerIdentity {
+  readonly workerId: string;
+  readonly queue: string;
+  readonly workflows: readonly string[];
+}
+
+export interface WorkerSessionDeps {
+  readonly sql: Sql;
+  readonly metrics: EngineMetrics;
+  readonly logger: Logger;
+  readonly leaseMs: number;
+  /** How often to look for work while the worker has free slots and none was found. */
+  readonly pollIntervalMs: number;
+}
+
+export interface LeaseRef {
+  readonly taskId: string;
+  readonly attempt: number;
+}
+
+export interface StepReport extends LeaseRef {
+  readonly seq: number;
+  readonly name: string;
+  readonly output: JsonValue;
+  readonly durationMs: number;
+}
+
+export interface Completion extends LeaseRef {
+  readonly output: JsonValue;
+}
+
+/**
+ * One connected worker. Holds only what the stream itself needs (how many tasks the
+ * worker asked for); every lease and result lives in Postgres, so the session can vanish
+ * at any moment and the worker can carry on through another engine (invariant 5).
+ */
+export class WorkerSession {
+  #wanted: number;
+  #pulled: (() => void) | undefined;
+
+  constructor(
+    private readonly deps: WorkerSessionDeps,
+    readonly identity: WorkerIdentity,
+    initialPull: number,
+  ) {
+    this.#wanted = 0;
+    if (initialPull > 0) this.pull(initialPull);
+  }
+
+  /** Tasks asked for and not yet delivered. */
+  get wanted(): number {
+    return this.#wanted;
+  }
+
+  /** The worker freed `count` more slots. */
+  pull(count: number): void {
+    if (!Number.isInteger(count) || count < 1) {
+      throw new InvalidArgumentError("pull count must be a positive integer");
+    }
+    if (this.#wanted + count > MAX_OUTSTANDING_PULL) {
+      throw new InvalidArgumentError(
+        `at most ${String(MAX_OUTSTANDING_PULL)} tasks may be pulled and not yet received`,
+      );
+    }
+    this.#wanted += count;
+    this.#pulled?.();
+  }
+
+  /**
+   * Claims tasks while the worker has asked for them and hands each to `deliver`, until
+   * `signal` aborts. Never claims more than the worker asked for (invariant 9). Tasks
+   * claimed by a claim already in flight when the signal aborts are still delivered, so
+   * nothing is leased that the worker did not receive while the stream is open.
+   */
+  async dispatch(signal: AbortSignal, deliver: (task: TaskAssignment) => boolean): Promise<void> {
+    const { sql, logger, leaseMs, pollIntervalMs } = this.deps;
+    while (!signal.aborted) {
+      if (this.#wanted === 0) {
+        await this.#untilPulled(signal);
+        continue;
+      }
+      let tasks: TaskAssignment[];
+      try {
+        tasks = await claimTasksForWorker(
+          sql,
+          { ...this.identity, maxTasks: this.#wanted },
+          leaseMs,
+        );
+      } catch (error) {
+        if (isDatabaseUnavailable(error))
+          logger.warn({ err: error }, "claim failed: database unavailable");
+        else logger.error({ err: error }, "claim failed");
+        await pause(pollIntervalMs, signal);
+        continue;
+      }
+      for (const task of tasks) {
+        this.#wanted--;
+        const log = { runId: task.runId, taskId: task.taskId, attempt: task.attempt };
+        if (deliver(task)) logger.debug({ ...log, workerId: this.identity.workerId }, "task sent");
+        // The stream closed under us: the lease expires and another worker gets the task.
+        else logger.info(log, "claimed task could not be sent; its lease will expire");
+      }
+      if (tasks.length === 0) await pause(pollIntervalMs, signal);
+    }
+  }
+
+  reportStep(report: StepReport): Promise<{ readonly recorded: boolean }> {
+    return reportStep(this.deps, { ...report, workerId: this.identity.workerId });
+  }
+
+  async complete(completion: Completion): Promise<void> {
+    await completeTask(this.deps, { ...completion, workerId: this.identity.workerId });
+  }
+
+  /** Renews the leases this worker still holds; returns the ones it no longer holds. */
+  async heartbeat(leases: readonly LeaseRef[]): Promise<LeaseRef[]> {
+    let renewed: Set<string>;
+    try {
+      renewed = new Set(
+        await renewLeases(this.deps.sql, this.identity.workerId, leases, this.deps.leaseMs),
+      );
+    } catch (error) {
+      if (isDatabaseUnavailable(error)) throw new DatabaseUnavailableError({ cause: error });
+      throw error;
+    }
+    return leases.filter((lease) => !renewed.has(lease.taskId));
+  }
+
+  #untilPulled(signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        signal.removeEventListener("abort", done);
+        this.#pulled = undefined;
+        resolve();
+      };
+      this.#pulled = done;
+      signal.addEventListener("abort", done, { once: true });
+    });
+  }
+}
+
+/** Waits, returning early (without throwing) when the signal aborts. */
+async function pause(ms: number, signal: AbortSignal): Promise<void> {
+  try {
+    await delay(ms, undefined, { signal });
+  } catch {
+    // Aborted: the caller's loop checks the signal.
+  }
+}
