@@ -8,7 +8,10 @@ import { isDatabaseUnavailable } from "../store/errors.js";
 import { MAX_CLAIM_BATCH, renewLeases } from "../store/tasks.js";
 import { claimTasksForWorker, type TaskAssignment } from "./claim-tasks.js";
 import { completeTask } from "./complete-task.js";
+import { failStep, type FailStepOutcome } from "./fail-step.js";
 import { reportStep } from "./report-step.js";
+import type { RetryPolicy } from "../domain/retry.js";
+import type { StepError } from "../store/steps.js";
 
 /** Most tasks a worker may have asked for and not yet received. */
 export const MAX_OUTSTANDING_PULL = MAX_CLAIM_BATCH;
@@ -26,6 +29,8 @@ export interface WorkerSessionDeps {
   readonly leaseMs: number;
   /** How often to look for work while the worker has free slots and none was found. */
   readonly pollIntervalMs: number;
+  /** When a failed step runs again. */
+  readonly retry: RetryPolicy;
 }
 
 export interface LeaseRef {
@@ -37,6 +42,15 @@ export interface StepReport extends LeaseRef {
   readonly seq: number;
   readonly name: string;
   readonly output: JsonValue;
+  readonly durationMs: number;
+}
+
+export interface StepFailureReport extends LeaseRef {
+  readonly seq: number;
+  readonly name: string;
+  readonly error: StepError;
+  readonly retryable: boolean;
+  readonly maxAttempts: number;
   readonly durationMs: number;
 }
 
@@ -121,6 +135,10 @@ export class WorkerSession {
 
   reportStep(report: StepReport): Promise<{ readonly recorded: boolean }> {
     return reportStep(this.deps, { ...report, workerId: this.identity.workerId });
+  }
+
+  failStep(failure: StepFailureReport): Promise<FailStepOutcome> {
+    return failStep(this.deps, { ...failure, workerId: this.identity.workerId });
   }
 
   async complete(completion: Completion): Promise<void> {

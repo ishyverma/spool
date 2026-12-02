@@ -39,6 +39,19 @@ Setup as above, plus 20,000 running runs with 10 steps each (200,000 step rows),
 | `renewLeases` (heartbeat), 3 leases        | Nested Loop: Function Scan on the unnested pairs, Index Scan on `tasks_pkey` per lease; owner, attempt and expiry are filters | 0.03 ms   |
 | `renewLeases`, 200 leases                  | Same shape, 200 primary-key lookups                                                                                           | ~1 ms     |
 
+## Step failures and the expiry cap
+
+Same setup, with 1% of tasks at the expiry cap and 2,000 expired leases.
+
+| Query                                                             | Plan                                                                                                                           | Execution  |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| `releaseExpiredLeases` with the cap as `lease_expiries + 1 < cap` | Bitmap Heap Scan of all 2,000 expired leases, then a sort                                                                      | 1.5–4.8 ms |
+| Used: `lease_expiries < cap - 1`                                  | Index Scan on `tasks_leases` in expiry order, stopping at the limit (as with no cap)                                           | 0.72 ms    |
+| `failExhaustedLeases`, 100 runs                                   | Bitmap Index Scan on `tasks_leases`, the cap as a filter, sort, primary-key deletes, then a nested loop of `runs_pkey` updates | 0.97 ms    |
+| `rescheduleTask`                                                  | Index Scan on `tasks_pkey`                                                                                                     | 0.03 ms    |
+
+The expression form hides the column from the planner's statistics, so it guessed a third of rows would match and switched to reading every expired lease. Comparing the bare column lets it see how few tasks are at the cap.
+
 A step report is five statements on primary keys, about 0.5 ms of execution in one transaction; the round trips will cost more than the queries.
 
 ## Watch later

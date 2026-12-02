@@ -27,6 +27,8 @@ describe("loadConfig", () => {
       leaseMs: 30_000,
       reaperIntervalMs: 500,
       pollIntervalMs: 250,
+      retry: { baseMs: 1000, capMs: 600_000 },
+      maxLeaseExpiries: 5,
       logLevel: "info",
     });
   });
@@ -42,6 +44,9 @@ describe("loadConfig", () => {
       SPOOL_LEASE_SECONDS: "5",
       SPOOL_REAPER_INTERVAL_MS: "250",
       SPOOL_POLL_INTERVAL_MS: "50",
+      SPOOL_RETRY_BASE_MS: "200",
+      SPOOL_RETRY_CAP_MS: "60000",
+      SPOOL_MAX_LEASE_EXPIRIES: "2",
       SPOOL_LOG_LEVEL: "debug",
     });
 
@@ -54,6 +59,8 @@ describe("loadConfig", () => {
       leaseMs: 5000,
       reaperIntervalMs: 250,
       pollIntervalMs: 50,
+      retry: { baseMs: 200, capMs: 60_000 },
+      maxLeaseExpiries: 2,
       logLevel: "debug",
     });
   });
@@ -85,6 +92,11 @@ describe("loadConfig", () => {
     ["SPOOL_REAPER_INTERVAL_MS", { SPOOL_REAPER_INTERVAL_MS: "60001" }],
     ["SPOOL_POLL_INTERVAL_MS", { SPOOL_POLL_INTERVAL_MS: "9" }],
     ["SPOOL_POLL_INTERVAL_MS", { SPOOL_POLL_INTERVAL_MS: "10001" }],
+    ["SPOOL_RETRY_BASE_MS", { SPOOL_RETRY_BASE_MS: "0" }],
+    ["SPOOL_RETRY_CAP_MS", { SPOOL_RETRY_CAP_MS: "86400001" }],
+    ["SPOOL_RETRY_CAP_MS", { SPOOL_RETRY_BASE_MS: "5000", SPOOL_RETRY_CAP_MS: "1000" }],
+    ["SPOOL_MAX_LEASE_EXPIRIES", { SPOOL_MAX_LEASE_EXPIRIES: "0" }],
+    ["SPOOL_MAX_LEASE_EXPIRIES", { SPOOL_MAX_LEASE_EXPIRIES: "101" }],
   ])("refuses to start on a bad %s", (variable, overrides) => {
     const error = loadFailure({ ...valid, ...overrides });
 

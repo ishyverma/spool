@@ -78,6 +78,37 @@ export class RequestFailedError extends SpoolError {
   }
 }
 
+/**
+ * Throw this (or a subclass) from a step for an error that running the step again cannot
+ * fix, such as invalid input or a 4xx answer: the run fails at once instead of retrying.
+ */
+export class NonRetryableError extends Error {
+  override name = "NonRetryableError";
+}
+
+/**
+ * A step threw; the failure was recorded and the run stopped on this worker. The engine
+ * runs it again later from that step, or has failed the run. Workflow code that catches
+ * this should let it propagate: the run can no longer make progress on this attempt.
+ */
+export class StepFailedError extends SpoolError {
+  override readonly name = "StepFailedError";
+  override readonly code = "STEP_FAILED";
+
+  constructor(
+    readonly step: string,
+    readonly retryable: boolean,
+    options: { readonly cause: unknown },
+  ) {
+    super(
+      retryable
+        ? `step "${step}" failed; the run will be retried from this step`
+        : `step "${step}" failed with an error that is not retryable; the run fails`,
+      options,
+    );
+  }
+}
+
 /** Ordinary flow when a run stops: logged, not treated as a workflow failure. */
 export function isRunStop(error: unknown): error is LeaseLostError | WorkerStoppedError {
   return error instanceof LeaseLostError || error instanceof WorkerStoppedError;

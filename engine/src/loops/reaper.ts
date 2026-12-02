@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Logger } from "pino";
 import type { EngineMetrics } from "../observability/metrics.js";
 import { isDatabaseUnavailable } from "../store/errors.js";
-import { MAX_CLAIM_BATCH, releaseExpiredLeases } from "../store/tasks.js";
+import { failExhaustedLeases, MAX_CLAIM_BATCH, releaseExpiredLeases } from "../store/tasks.js";
 import type { Queryable } from "../store/transaction.js";
 
 /**
@@ -18,6 +18,12 @@ export interface ReaperOptions {
   readonly logger: Logger;
   /** Leases released per statement; defaults to the claim batch cap. */
   readonly batchSize?: number;
+  /**
+   * The lease-expiry cap (D9): a run whose lease expires this many times in a row without a
+   * step recorded is failed instead of requeued. The engine always sets it; without it
+   * (tests of the release itself) every expired lease is requeued.
+   */
+  readonly maxLeaseExpiries?: number;
 }
 
 export interface Reaper {
@@ -34,13 +40,30 @@ export interface Reaper {
  * lease that a heartbeat just extended.
  */
 export function startReaper(options: ReaperOptions): Reaper {
-  const { sql, intervalMs, metrics, logger } = options;
+  const { sql, intervalMs, metrics, logger, maxLeaseExpiries } = options;
   const batchSize = options.batchSize ?? MAX_CLAIM_BATCH;
 
+  /** First the runs at the cap, so the release below never requeues one of them. */
+  const failExhausted = async (): Promise<void> => {
+    if (maxLeaseExpiries === undefined) return;
+    let failed = 0;
+    for (let batch = 0; batch < MAX_BATCHES_PER_SWEEP; batch++) {
+      const runIds = await failExhaustedLeases(sql, batchSize, maxLeaseExpiries);
+      failed += runIds.length;
+      metrics.runsFailed.inc({ reason: "lease_expired" }, runIds.length);
+      if (runIds.length < batchSize) break;
+    }
+    // A run that keeps killing its workers needs an operator: a warning, with the count.
+    if (failed > 0) {
+      logger.warn({ failed, maxLeaseExpiries }, "runs failed: their lease kept expiring");
+    }
+  };
+
   const sweep = async (): Promise<number> => {
+    await failExhausted();
     let released = 0;
     for (let batch = 0; batch < MAX_BATCHES_PER_SWEEP; batch++) {
-      const ids = await releaseExpiredLeases(sql, batchSize);
+      const ids = await releaseExpiredLeases(sql, batchSize, maxLeaseExpiries);
       released += ids.length;
       // Counted per committed batch, so a later failure in the sweep loses no count.
       metrics.leaseExpired.inc(ids.length);

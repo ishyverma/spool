@@ -9,6 +9,7 @@ import { StreamWorker } from "../../engine/test/support/stream-worker.js";
 import { waitFor } from "../../engine/test/support/wait.js";
 import type { WorkflowContext } from "../src/context.js";
 import type { Worker } from "../src/worker.js";
+import { NonRetryableError } from "../src/errors.js";
 import { workflow } from "../src/workflow.js";
 import {
   createTestDatabase,
@@ -207,7 +208,9 @@ describe("Worker", () => {
       });
       return ctx.step("next", next);
     });
-    start(engine, { workflows: [stolen], queue, logger });
+    // One slot: with spare ones, this worker could claim the released run itself before the
+    // thief does (a race that showed up under CPU load).
+    start(engine, { workflows: [stolen], queue, logger, concurrency: 1 });
     await entered.promise;
 
     // Another worker takes the run over while the first is still inside its step.
@@ -321,6 +324,120 @@ describe("Worker", () => {
       await Promise.all(workers.splice(0).map((w) => w.stop()));
       await restartable.stop();
     }
+  });
+});
+
+describe("Worker when steps fail", () => {
+  async function attemptsOf(runId: string) {
+    return db.sql<{ seq: number; failure: number; error: { name: string; type: string } }[]>`
+      SELECT seq, failure, error FROM step_attempts WHERE run_id = ${runId} ORDER BY seq, failure`;
+  }
+
+  /** The error a run failed with, once it has failed. */
+  async function failedRun(runId: string) {
+    await waitForStatus(runId, "failed");
+    const [row] = await db.sql<{ error: Record<string, unknown> }[]>`
+      SELECT error FROM runs WHERE id = ${runId}`;
+    return row?.error;
+  }
+
+  it("retries a flaky step until it succeeds, without re-running the steps before it", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await engine.trigger("flaky", queue, {});
+    const calls = { first: 0, flaky: 0 };
+    const attempts: number[] = [];
+    const flaky = workflow("flaky", async (ctx) => {
+      attempts.push(ctx.attempt);
+      await ctx.step("first", () => (calls.first += 1));
+      return ctx.step("call-model", () => {
+        calls.flaky += 1;
+        if (calls.flaky < 3) throw new Error(`rate limited (${String(calls.flaky)})`);
+        return "answer";
+      });
+    });
+
+    start(engine, { workflows: [flaky], queue });
+    await waitForStatus(runId, "succeeded");
+
+    expect(calls).toEqual({ first: 1, flaky: 3 });
+    expect(attempts).toEqual([1, 2, 3]);
+    expect((await runStatus(db, runId)).output).toBe("answer");
+    expect(await attemptsOf(runId)).toEqual([
+      {
+        seq: 1,
+        failure: 1,
+        error: { name: "call-model", type: "Error", message: "rate limited (1)" },
+      },
+      {
+        seq: 1,
+        failure: 2,
+        error: { name: "call-model", type: "Error", message: "rate limited (2)" },
+      },
+    ]);
+  });
+
+  it("fails the run once a step has used its attempts", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await engine.trigger("hopeless", queue, {});
+    let calls = 0;
+    const hopeless = workflow("hopeless", async (ctx) =>
+      ctx.step(
+        "always-down",
+        () => {
+          calls += 1;
+          throw new Error("503");
+        },
+        { maxAttempts: 4 },
+      ),
+    );
+
+    start(engine, { workflows: [hopeless], queue });
+
+    expect(await failedRun(runId)).toEqual({
+      reason: "attempts_exhausted",
+      step: { seq: 0, name: "always-down" },
+      attempts: 4,
+      error: { type: "Error", message: "503" },
+    });
+    expect(calls).toBe(4);
+    expect(await leaseOf(runId)).toBeUndefined();
+  });
+
+  it("fails the run at once on a NonRetryableError", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await engine.trigger("invalid", queue, {});
+    let calls = 0;
+    const invalid = workflow("invalid", async (ctx) =>
+      ctx.step("validate", () => {
+        calls += 1;
+        throw new NonRetryableError("the topic is empty");
+      }),
+    );
+
+    start(engine, { workflows: [invalid], queue });
+
+    expect(await failedRun(runId)).toMatchObject({ reason: "non_retryable", attempts: 1 });
+    expect(calls).toBe(1);
+  });
+
+  it("retries and bounds an error thrown outside any step like a failure of the next step", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await engine.trigger("buggy", queue, {});
+    let first = 0;
+    const buggy = workflow("buggy", async (ctx) => {
+      await ctx.step("first", () => (first += 1));
+      throw new TypeError("cannot read properties of undefined");
+    });
+
+    start(engine, { workflows: [buggy], queue });
+
+    expect(await failedRun(runId)).toEqual({
+      reason: "attempts_exhausted",
+      step: { seq: 1, name: "(outside a step)" },
+      attempts: 3,
+      error: { type: "TypeError", message: "cannot read properties of undefined" },
+    });
+    expect(first).toBe(1);
   });
 });
 

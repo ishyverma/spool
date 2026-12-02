@@ -5,7 +5,7 @@ import type { JsonValue } from "../domain/json.js";
 import type { EngineMetrics } from "../observability/metrics.js";
 import { markRunRunning } from "../store/runs.js";
 import { insertStep, journalPosition } from "../store/steps.js";
-import { extendLease, lockLeasedTask } from "../store/tasks.js";
+import { extendLease, lockLeasedTask, recordProgress } from "../store/tasks.js";
 import { withTransaction } from "../store/transaction.js";
 
 export interface ReportStepCommand {
@@ -40,12 +40,13 @@ export async function reportStep(
 ): Promise<{ readonly recorded: boolean }> {
   try {
     return await withTransaction(deps.sql, async (tx) => {
-      const runId = await lockLeasedTask(tx, {
+      const locked = await lockLeasedTask(tx, {
         taskId: command.taskId,
         owner: command.workerId,
         attempt: command.attempt,
       });
-      if (runId === undefined) throw new LeaseLostError();
+      if (locked === undefined) throw new LeaseLostError();
+      const { runId } = locked;
 
       const position = await journalPosition(tx, runId, command.seq);
       const outcome = classifyStepReport(position, command);
@@ -66,7 +67,7 @@ export async function reportStep(
         case "record":
           await insertStep(tx, { runId, ...command });
           await markRunRunning(tx, runId);
-          await extendLease(tx, command.taskId, deps.leaseMs);
+          await recordProgress(tx, command.taskId, deps.leaseMs);
           return { recorded: true };
       }
     });

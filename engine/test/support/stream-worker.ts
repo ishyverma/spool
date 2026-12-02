@@ -130,6 +130,32 @@ export class StreamWorker {
     return this.reply(requestId);
   }
 
+  failStep(failure: {
+    taskId: bigint;
+    attempt: number;
+    seq: number;
+    name: string;
+    error?: { type: string; message: string };
+    retryable?: boolean;
+    maxAttempts?: number;
+  }) {
+    const requestId = this.#nextRequestId++;
+    this.send({
+      kind: {
+        case: "stepFailure",
+        value: {
+          error: { type: "Error", message: "boom" },
+          retryable: true,
+          maxAttempts: 3,
+          durationMs: 5,
+          ...failure,
+          requestId,
+        },
+      },
+    });
+    return this.reply(requestId);
+  }
+
   complete(completion: { taskId: bigint; attempt: number; output: JsonValue }) {
     const requestId = this.#nextRequestId++;
     this.send({

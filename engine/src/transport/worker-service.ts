@@ -16,7 +16,8 @@ import { WorkerSession, type LeaseRef } from "../services/worker-session.js";
 import { MAX_CLAIM_BATCH } from "../store/tasks.js";
 import { Channel } from "./channel.js";
 import { toConnectError, toFailure } from "./errors.js";
-import { jsonAsValue, name, parseOrThrow, payload, valueAsJson } from "./validation.js";
+import { jsonAsValue, name, parseOrThrow, payload, text, valueAsJson } from "./validation.js";
+import { MAX_STEP_ATTEMPTS, type RetryPolicy } from "../domain/retry.js";
 
 type Response = MessageInitShape<typeof ConnectResponseSchema>;
 type Request = ConnectRequest["kind"];
@@ -47,6 +48,20 @@ const stepSchema = z.object({
 
 const completionSchema = z.object({ taskId, attempt, output: payload });
 
+/** Error messages are for people reading a failed run; 4 KiB is plenty and bounds the row. */
+const MAX_ERROR_MESSAGE = 4096;
+
+const stepFailureSchema = z.object({
+  taskId,
+  attempt,
+  seq: z.number().int().min(0),
+  name,
+  error: z.object({ type: text(128), message: text(MAX_ERROR_MESSAGE) }),
+  retryable: z.boolean(),
+  maxAttempts: z.number().int().min(1).max(MAX_STEP_ATTEMPTS),
+  durationMs: z.number().int().min(0),
+});
+
 const heartbeatSchema = z.object({
   leases: z.array(z.object({ taskId, attempt })).max(MAX_CLAIM_BATCH),
 });
@@ -57,6 +72,8 @@ export interface WorkerServiceDeps {
   readonly logger: Logger;
   readonly leaseMs: number;
   readonly pollIntervalMs: number;
+  /** When a failed step runs again. */
+  readonly retry: RetryPolicy;
   /** Aborted when the engine shuts down: every stream stops claiming and ends. */
   readonly stopping: AbortSignal;
 }
@@ -229,6 +246,27 @@ async function answer(
         return { kind: { case: "ack", value: { requestId, recorded } } };
       } catch (error) {
         return failure(requestId, error, log.child(context), "StepReport");
+      }
+    }
+    case "stepFailure": {
+      const { requestId } = request.value;
+      const context = { taskId: String(request.value.taskId), stepSeq: request.value.seq };
+      try {
+        const failure = parseOrThrow(stepFailureSchema, {
+          ...request.value,
+          error: {
+            type: request.value.error?.type ?? "",
+            message: request.value.error?.message ?? "",
+          },
+        });
+        const outcome = await session.failStep(failure);
+        const fields = { ...context, step: failure.name, error: failure.error.type };
+        if (outcome.kind === "retry")
+          log.info({ ...fields, retryInMs: outcome.delayMs }, "step failed; retrying later");
+        else log.warn({ ...fields, reason: outcome.reason }, "step failed; run failed");
+        return { kind: { case: "ack", value: { requestId, recorded: true } } };
+      } catch (error) {
+        return failure(requestId, error, log.child(context), "StepFailure");
       }
     }
     case "completion": {

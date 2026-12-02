@@ -1,3 +1,4 @@
+import { statusesThatCanBecome } from "../domain/run-status.js";
 import type { Queryable } from "./transaction.js";
 
 /** One round trip claims at most this many tasks. */
@@ -66,28 +67,87 @@ export async function claimTasks(sql: Queryable, request: ClaimRequest): Promise
     ORDER BY priority DESC, run_after`;
 }
 
+function checkBatch(limit: number): void {
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_CLAIM_BATCH) {
+    throw new RangeError(`limit must be an integer from 1 to ${String(MAX_CLAIM_BATCH)}`);
+  }
+}
+
 /**
  * Returns tasks whose lease has expired to the queue and counts the expiry. Safe to run
  * from every engine at once: SKIP LOCKED gives each expired row to one reaper, and the
  * locking read re-checks the expiry, so a heartbeat that committed first wins.
  *
- * Plan: Index Scan on tasks_leases, then primary-key lookups. Returns the released ids.
+ * With `maxExpiries`, a task whose expiry would reach it is left for failExhaustedLeases;
+ * without it (tests of the release itself) every expired lease is released. The cap is
+ * compared against the bare column (`lease_expiries < cap - 1`, not `lease_expiries + 1 <
+ * cap`) so the planner can use its statistics: written the other way, it guessed, switched
+ * to a bitmap scan of every expired lease plus a sort, and took 2-6x longer.
+ *
+ * Plan: Index Scan on tasks_leases in expiry order, stopping at the limit, then
+ * primary-key lookups. Returns the released ids.
  */
-export async function releaseExpiredLeases(sql: Queryable, limit: number): Promise<string[]> {
-  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_CLAIM_BATCH) {
-    throw new RangeError(`limit must be an integer from 1 to ${String(MAX_CLAIM_BATCH)}`);
-  }
+export async function releaseExpiredLeases(
+  sql: Queryable,
+  limit: number,
+  maxExpiries?: number,
+): Promise<string[]> {
+  checkBatch(limit);
+  const cap = maxExpiries ?? null;
   const rows = await sql<{ id: string }[]>`
     UPDATE tasks t
     SET lease_owner = NULL, lease_expires_at = NULL, lease_expiries = t.lease_expiries + 1
     WHERE t.id = ANY(ARRAY(
       SELECT id FROM tasks
       WHERE lease_owner IS NOT NULL AND lease_expires_at <= now()
+        AND (${cap}::int IS NULL OR lease_expiries < ${cap}::int - 1)
       ORDER BY lease_expires_at
       LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
     ))
     RETURNING t.id::text AS id`;
+  return rows.map((row) => row.id);
+}
+
+/**
+ * The lease-expiry cap (D9): a task whose lease expires for the `maxExpiries`-th time in a
+ * row without a step recorded is not returned to the queue. Its run moves to failed, in the
+ * same statement, so a step that kills every worker that runs it cannot loop forever.
+ * Concurrency is as for releaseExpiredLeases. Returns the failed run ids.
+ *
+ * Plan: Bitmap Index Scan on tasks_leases with the cap as a filter (few rows match, so the
+ * planner reads every expired lease and sorts the matches), primary-key deletes, then a
+ * nested loop of primary-key updates on runs.
+ */
+export async function failExhaustedLeases(
+  sql: Queryable,
+  limit: number,
+  maxExpiries: number,
+): Promise<string[]> {
+  checkBatch(limit);
+  const rows = await sql<{ id: string }[]>`
+    WITH exhausted AS (
+      DELETE FROM tasks t
+      WHERE t.id = ANY(ARRAY(
+        SELECT id FROM tasks
+        WHERE lease_owner IS NOT NULL AND lease_expires_at <= now()
+          AND lease_expiries >= ${maxExpiries}::int - 1
+        ORDER BY lease_expires_at
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED
+      ))
+      RETURNING t.run_id, t.lease_expiries + 1 AS expiries
+    )
+    UPDATE runs r
+    SET status = 'failed',
+        error = jsonb_build_object(
+          'reason', 'lease_expired',
+          'leaseExpiries', e.expiries,
+          'message', 'the lease expired ' || e.expiries || ' times in a row without a step being recorded: the workers running it keep dying or stalling'),
+        updated_at = now()
+    FROM exhausted e
+    WHERE r.id = e.run_id AND r.status = ANY(${statusesThatCanBecome("failed")}::text[])
+    RETURNING r.id`;
   return rows.map((row) => row.id);
 }
 
@@ -146,26 +206,71 @@ export async function deleteLeasedTask(
   return row?.runId;
 }
 
+export interface LockedTask {
+  readonly runId: string;
+  /** Consecutive failures of the run's next step. */
+  readonly stepFailures: number;
+}
+
 /**
- * Locks a task only while `owner` still holds its lease for `attempt`, and returns its
- * run id; undefined means the lease was lost. The same fencing as deleteLeasedTask, for
- * changes that keep the task. The row lock serialises every other report, completion,
- * claim and reaper for this task until the transaction ends.
+ * Locks a task only while `owner` still holds its lease for `attempt`; undefined means the
+ * lease was lost. The same fencing as deleteLeasedTask, for changes that keep the task.
+ * The row lock serialises every other report, completion, claim and reaper for this task
+ * until the transaction ends.
  *
  * Plan: primary-key lookup on tasks_pkey.
  */
 export async function lockLeasedTask(
   tx: Queryable,
   lease: LeaseToken,
-): Promise<string | undefined> {
-  const [row] = await tx<{ runId: string }[]>`
-    SELECT run_id AS "runId" FROM tasks
+): Promise<LockedTask | undefined> {
+  const [row] = await tx<LockedTask[]>`
+    SELECT run_id AS "runId", step_failures AS "stepFailures" FROM tasks
     WHERE id = ${lease.taskId}::bigint
       AND lease_owner = ${lease.owner}
       AND attempt = ${lease.attempt}
       AND lease_expires_at > now()
     FOR UPDATE`;
-  return row?.runId;
+  return row;
+}
+
+/**
+ * A step was recorded: the run made progress, so the counts that bound retries start over
+ * (a step's failures, and leases lost in a row), and the lease is renewed. Callers have
+ * fenced the lease.
+ */
+export async function recordProgress(
+  tx: Queryable,
+  taskId: string,
+  leaseMs: number,
+): Promise<void> {
+  await tx`
+    UPDATE tasks
+    SET lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000}),
+        step_failures = 0, lease_expiries = 0
+    WHERE id = ${taskId}::bigint`;
+}
+
+/**
+ * Gives a held task back to the queue to run again after `delayMs`, recording how often
+ * its next step has failed. Callers have fenced the lease.
+ */
+export async function rescheduleTask(
+  tx: Queryable,
+  taskId: string,
+  stepFailures: number,
+  delayMs: number,
+): Promise<void> {
+  await tx`
+    UPDATE tasks
+    SET lease_owner = NULL, lease_expires_at = NULL, step_failures = ${stepFailures},
+        run_after = now() + make_interval(secs => ${delayMs / 1000})
+    WHERE id = ${taskId}::bigint`;
+}
+
+/** Removes a held task whose run has ended. Callers have fenced the lease. */
+export async function deleteTask(tx: Queryable, taskId: string): Promise<void> {
+  await tx`DELETE FROM tasks WHERE id = ${taskId}::bigint`;
 }
 
 /** Restarts a held lease's clock from the database's now(); callers have fenced the lease. */

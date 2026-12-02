@@ -32,6 +32,10 @@ A claimer passes over rows another transaction has locked instead of waiting. Th
 
 Notifications are lost while a listener is disconnected, `LISTEN` does not work through transaction-mode poolers, and `NOTIFY` takes a global lock at commit. Spool will use it only as a hint to wake up early, with polling as the guarantee. Today each connected worker with free slots polls every 250 ms; the hint comes with throughput work.
 
+## What happens when a step keeps failing?
+
+The failure is recorded with its error, and the run is tried again from that step after a random delay that doubles each time (1 s, capped at 10 min), so steps that failed together during an outage do not retry together. After `maxAttempts` (3 by default, set per step), or at once for a `NonRetryableError`, the run moves to `failed` with the step, the attempt count and the error. A step that kills its worker instead of throwing is caught by the lease: after 5 expiries in a row without progress, the run fails too.
+
 ## What if workflow code changes while runs are in flight?
 
 Each step is checked by name at its sequence number. The SDK checks while replaying, before running anything, and stops the run with an error log; the engine also rejects a report whose name differs from the journal with `STEP_MISMATCH` and logs it as an error, instead of handing stored results to the wrong steps. Safe rollouts use a new workflow name or version.

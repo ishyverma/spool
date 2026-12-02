@@ -1,4 +1,5 @@
 import type { JsonValue } from "@bufbuild/protobuf";
+import { NonRetryableError } from "./errors.js";
 
 /**
  * The value as the journal will store it: what JSON.stringify keeps, with `undefined`
@@ -13,7 +14,8 @@ export function toStoredJson(value: unknown, what: string): JsonValue {
     // toJSON returns undefined all stringify to undefined.
     text = (JSON.stringify as (value: unknown) => string | undefined)(value);
   } catch (error) {
-    throw new TypeError(`${what} cannot be stored as JSON`, { cause: error });
+    // A bug in the step, such as a BigInt or a cycle: running it again would not help.
+    throw new NonRetryableError(`${what} cannot be stored as JSON`, { cause: error });
   }
   if (text === undefined) return null;
   // JSON.parse returns `any`; the text was produced by JSON.stringify, so it is JSON.

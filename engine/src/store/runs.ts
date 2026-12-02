@@ -56,6 +56,18 @@ export async function succeedRun(
 }
 
 /**
+ * Marks a run failed with a description of why: the dead-letter state. Returns false,
+ * changing nothing, when the run's status does not allow it.
+ */
+export async function failRun(tx: Queryable, runId: string, error: JsonValue): Promise<boolean> {
+  const rows = await tx`
+    UPDATE runs
+    SET status = 'failed', error = ${jsonb(error)}::text::jsonb, updated_at = now()
+    WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("failed")}::text[])`;
+  return rows.count === 1;
+}
+
+/**
  * Moves a run to running when its first step is recorded. Writes nothing once it is
  * already running, so later steps add no write to runs.
  */

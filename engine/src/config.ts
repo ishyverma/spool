@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RetryPolicy } from "./domain/retry.js";
 
 /** A whole number from an environment variable; rejects "", "1.5" and "80abc". */
 const integer = (min: number, max: number, fallback: number) =>
@@ -30,6 +31,12 @@ const environment = z.object({
   SPOOL_REAPER_INTERVAL_MS: integer(10, 60_000, 500),
   /** How often a worker stream with free slots looks for work; the wake-up latency when idle. */
   SPOOL_POLL_INTERVAL_MS: integer(10, 10_000, 250),
+  /** The first retry of a failed step waits up to this long; each retry doubles it (PRD §5). */
+  SPOOL_RETRY_BASE_MS: integer(1, 3_600_000, 1000),
+  /** No retry of a failed step waits longer than this. */
+  SPOOL_RETRY_CAP_MS: integer(1, 86_400_000, 600_000),
+  /** A run whose lease expires this many times in a row without progress fails (D9). */
+  SPOOL_MAX_LEASE_EXPIRIES: integer(1, 100, 5),
   SPOOL_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).prefault("info"),
 });
 
@@ -44,6 +51,8 @@ export interface Config {
   readonly leaseMs: number;
   readonly reaperIntervalMs: number;
   readonly pollIntervalMs: number;
+  readonly retry: RetryPolicy;
+  readonly maxLeaseExpiries: number;
   readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
 }
 
@@ -70,7 +79,13 @@ export function loadDatabaseUrl(env: Environment): string {
 }
 
 export function loadConfig(env: Environment): Config {
-  const values = parse(environment, env);
+  const values = parse(
+    environment.refine((v) => v.SPOOL_RETRY_BASE_MS <= v.SPOOL_RETRY_CAP_MS, {
+      path: ["SPOOL_RETRY_CAP_MS"],
+      error: "must be at least SPOOL_RETRY_BASE_MS",
+    }),
+    env,
+  );
   return {
     databaseUrl: values.DATABASE_URL,
     apiKey: values.SPOOL_API_KEY,
@@ -82,6 +97,8 @@ export function loadConfig(env: Environment): Config {
     leaseMs: values.SPOOL_LEASE_SECONDS * 1000,
     reaperIntervalMs: values.SPOOL_REAPER_INTERVAL_MS,
     pollIntervalMs: values.SPOOL_POLL_INTERVAL_MS,
+    retry: { baseMs: values.SPOOL_RETRY_BASE_MS, capMs: values.SPOOL_RETRY_CAP_MS },
+    maxLeaseExpiries: values.SPOOL_MAX_LEASE_EXPIRIES,
     logLevel: values.SPOOL_LOG_LEVEL,
   };
 }

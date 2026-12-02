@@ -49,6 +49,34 @@ export async function insertStep(tx: Queryable, step: NewStep): Promise<void> {
             now() - make_interval(secs => ${step.durationMs / 1000}), now())`;
 }
 
+export interface StepError {
+  readonly type: string;
+  readonly message: string;
+}
+
+export interface FailedStepAttempt {
+  readonly runId: string;
+  readonly seq: number;
+  /** 1 for the step's first failure, 2 for its second, and so on. */
+  readonly failure: number;
+  readonly name: string;
+  readonly error: StepError;
+  readonly durationMs: number;
+}
+
+/**
+ * Keeps one failed attempt of a step, so a run's history shows every try, not only the one
+ * that finally worked. The primary key (run_id, seq, failure) rejects a second record of
+ * the same failure; callers hold the task's row lock, so none can race.
+ */
+export async function insertStepAttempt(tx: Queryable, attempt: FailedStepAttempt): Promise<void> {
+  const error = { name: attempt.name, type: attempt.error.type, message: attempt.error.message };
+  await tx`
+    INSERT INTO step_attempts (run_id, seq, failure, error, started_at, finished_at)
+    VALUES (${attempt.runId}, ${attempt.seq}, ${attempt.failure}, ${jsonb(error)}::text::jsonb,
+            now() - make_interval(secs => ${attempt.durationMs / 1000}), now())`;
+}
+
 /**
  * The recorded steps of each run, in seq order. Steps are append-only, so a journal read
  * after a claim committed contains every step reported before it.

@@ -183,6 +183,58 @@ describe("engine process", () => {
     expect(await engine.exited).toBe(0);
   });
 
+  it("fails a run whose workers keep dying, after SPOOL_MAX_LEASE_EXPIRIES expiries in a row", async () => {
+    const engine = spawnEngine({
+      ...env(),
+      SPOOL_LEASE_SECONDS: "1",
+      SPOOL_REAPER_INTERVAL_MS: "100",
+      SPOOL_POLL_INTERVAL_MS: "20",
+      SPOOL_MAX_LEASE_EXPIRIES: "2",
+    });
+    const url = await engine.listening();
+    const queue = `q-${randomUUID()}`;
+    const workers: StreamWorker[] = [];
+
+    try {
+      const { runId } = await runClient(url).triggerRun({
+        tenantId: "t",
+        workflow: "w",
+        queue,
+        input,
+      });
+      // Each worker takes the run and dies with it, as on a step that crashes the process.
+      for (const attempt of [1, 2]) {
+        const worker = new StreamWorker(transport(url), {
+          workerId: `doomed-${String(attempt)}`,
+          queue,
+          workflows: ["w"],
+          pull: 1,
+        });
+        workers.push(worker);
+        expect(await worker.next("task")).toMatchObject({ runId, attempt });
+        await worker.disconnect();
+      }
+
+      await waitFor(async () => {
+        const [run] = await db.sql<
+          { status: string }[]
+        >`SELECT status FROM runs WHERE id = ${runId}`;
+        return run?.status === "failed";
+      }, "the run to fail");
+      const [run] = await db.sql<{ error: unknown }[]>`SELECT error FROM runs WHERE id = ${runId}`;
+      expect(run?.error).toMatchObject({ reason: "lease_expired", leaseExpiries: 2 });
+      const tasks = await db.sql`SELECT 1 FROM tasks WHERE run_id = ${runId}`;
+      expect(tasks).toHaveLength(0);
+      expect(engine.logs.filter((log) => typeof log.level === "number" && log.level >= 50)).toEqual(
+        [],
+      );
+    } finally {
+      await Promise.all(workers.map((w) => w.disconnect()));
+      engine.child.kill("SIGTERM");
+    }
+    expect(await engine.exited).toBe(0);
+  });
+
   it("keeps a step that outlives the lease alive while the worker heartbeats", async () => {
     const engine = spawnEngine({
       ...env(),

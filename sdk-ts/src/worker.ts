@@ -14,11 +14,19 @@ import {
 } from "@spool/proto/spool/v1/workers_pb";
 import { abortable, backoffDelay, sleep, type BackoffPolicy } from "./backoff.js";
 import { Channel } from "./channel.js";
-import { RunContext, type RecordedStep } from "./context.js";
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  describe,
+  RunContext,
+  type RecordedStep,
+  type StepFailure,
+} from "./context.js";
 import {
   DisconnectedError,
   LeaseLostError,
+  NonRetryableError,
   RequestFailedError,
+  StepFailedError,
   StepMismatchError,
   WorkerStoppedError,
   isRunStop,
@@ -33,6 +41,8 @@ type Reply = Extract<ConnectResponse["kind"], { case: "ack" | "failure" | "heart
 
 /** The engine renews at most this many leases per heartbeat. */
 const MAX_CONCURRENCY = 1000;
+/** The step name a failure thrown outside any step is recorded under. */
+const OUTSIDE_A_STEP = "(outside a step)";
 /** After a half-close, how long the engine gets to end the stream before it is cut. */
 const CLOSE_GRACE_MS = 5000;
 
@@ -392,7 +402,7 @@ export class Worker {
       controller: new AbortController(),
     };
     this.#runs.set(task.taskId, run);
-    void this.#execute(task, workflow, journal, run.controller.signal, fields).finally(() => {
+    void this.#execute(task, workflow, journal, run.controller, fields).finally(() => {
       if (this.#runs.get(task.taskId) === run) {
         this.#runs.delete(task.taskId);
         this.#releaseSlot();
@@ -407,23 +417,34 @@ export class Worker {
     task: ClaimedTask,
     workflow: Workflow<never>,
     journal: RecordedStep[],
-    signal: AbortSignal,
+    controller: AbortController,
     fields: Record<string, unknown>,
   ): Promise<void> {
-    const ctx = new RunContext(
-      task.runId,
-      task.workflow,
-      task.attempt,
+    const { signal } = controller;
+    const lease = { taskId: task.taskId, attempt: task.attempt };
+    const recordFailure = async (failure: StepFailure) => {
+      await this.#deliver(
+        (requestId) => ({
+          case: "stepFailure",
+          value: { requestId, ...lease, ...failure },
+        }),
+        signal,
+        { ...fields, stepSeq: failure.seq },
+      );
+    };
+    const ctx = new RunContext({
+      runId: task.runId,
+      workflow: task.workflow,
+      attempt: task.attempt,
       signal,
       journal,
-      async (step) => {
+      record: async (step) => {
         await this.#deliver(
           (requestId) => ({
             case: "step",
             value: {
               requestId,
-              taskId: task.taskId,
-              attempt: task.attempt,
+              ...lease,
               seq: step.seq,
               name: step.name,
               output: fromJson(ValueSchema, step.output),
@@ -434,7 +455,12 @@ export class Worker {
           { ...fields, stepSeq: step.seq },
         );
       },
-    );
+      recordFailure,
+      stop: (reason) => {
+        controller.abort(reason);
+      },
+    });
+    const started = performance.now();
     try {
       this.#logger.debug({ ...fields, recordedSteps: journal.length }, "run started");
       const input = task.input === undefined ? null : toJson(ValueSchema, task.input);
@@ -446,19 +472,37 @@ export class Worker {
       await this.#deliver(
         (requestId) => ({
           case: "completion",
-          value: {
-            requestId,
-            taskId: task.taskId,
-            attempt: task.attempt,
-            output: fromJson(ValueSchema, output),
-          },
+          value: { requestId, ...lease, output: fromJson(ValueSchema, output) },
         }),
         signal,
         fields,
       );
       this.#logger.info(fields, "run completed");
     } catch (error) {
-      this.#logStop(error, fields);
+      if (isRunStop(error) || error instanceof StepFailedError || signal.aborted) {
+        this.#logStop(signal.aborted ? signal.reason : error, fields);
+        return;
+      }
+      if (error instanceof StepMismatchError) {
+        this.#logStop(error, fields);
+        return;
+      }
+      // Thrown by workflow code outside any step: charged to the step it was about to run,
+      // so it is retried and bounded like a step failure instead of looping forever.
+      try {
+        const retryable = !(error instanceof NonRetryableError);
+        await recordFailure({
+          seq: ctx.nextSeq,
+          name: OUTSIDE_A_STEP,
+          error: describe(error),
+          retryable,
+          maxAttempts: DEFAULT_MAX_ATTEMPTS,
+          durationMs: Math.round(performance.now() - started),
+        });
+        this.#logStop(new StepFailedError(OUTSIDE_A_STEP, retryable, { cause: error }), fields);
+      } catch (reportError) {
+        this.#logStop(reportError, fields);
+      }
     }
   }
 
@@ -468,14 +512,23 @@ export class Worker {
         fields,
         "lease lost after a resend; the first copy, sent before the connection dropped, may have been applied",
       );
+    } else if (error instanceof StepFailedError) {
+      const cause = error.cause instanceof Error ? error.cause : undefined;
+      this.#logger.warn(
+        { ...fields, step: error.step, retryable: error.retryable, err: cause },
+        error.message,
+      );
     } else if (isRunStop(error)) {
       this.#logger.warn({ ...fields, code: error.code }, "run stopped on this worker");
     } else if (error instanceof StepMismatchError) {
       this.#logger.error({ ...fields, err: error }, "run stopped: step does not match the journal");
     } else {
-      // Failed steps are not retried or recorded yet (M3): the lease expires and the run
-      // is tried again from its last recorded step.
-      this.#logger.error({ ...fields, err: error }, "workflow failed; the run will be retried");
+      // The failure could not be reported (the engine refused it): the lease expires and
+      // the run is tried again, bounded by the engine's lease-expiry cap.
+      this.#logger.error(
+        { ...fields, err: error },
+        "run stopped: its failure could not be recorded",
+      );
     }
   }
 

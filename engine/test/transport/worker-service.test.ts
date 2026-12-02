@@ -505,6 +505,77 @@ describe("worker stream protocol errors", () => {
   });
 });
 
+describe("step failures on the stream", () => {
+  it("acknowledges a failure and gives the run to the next pull after the backoff", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await trigger(queue, {});
+    const worker = connect({ queue, pull: 1 });
+    const task = await worker.next("task");
+
+    const reply = await worker.failStep({
+      taskId: task.taskId,
+      attempt: task.attempt,
+      seq: 0,
+      name: "plan",
+      error: { type: "RateLimitError", message: "slow down" },
+    });
+    worker.pull(1);
+    const retried = await worker.next("task");
+
+    expect(reply).toMatchObject({ case: "ack", value: { recorded: true } });
+    expect(retried).toMatchObject({ runId, attempt: 2, journal: [] });
+    const [attempt] = await db.sql<{ error: unknown }[]>`
+      SELECT error FROM step_attempts WHERE run_id = ${runId}`;
+    expect(attempt?.error).toEqual({ name: "plan", type: "RateLimitError", message: "slow down" });
+  });
+
+  it("fails the run on a non-retryable failure", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await trigger(queue, {});
+    const worker = connect({ queue, pull: 1 });
+    const task = await worker.next("task");
+
+    await worker.failStep({
+      taskId: task.taskId,
+      attempt: task.attempt,
+      seq: 0,
+      name: "plan",
+      retryable: false,
+    });
+
+    const [run] = await db.sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${runId}`;
+    expect(run?.status).toBe("failed");
+    expect(await leasedCount(queue)).toBe(0);
+  });
+
+  it.each([
+    ["maxAttempts 0", { maxAttempts: 0 }],
+    ["maxAttempts 101", { maxAttempts: 101 }],
+    ["an empty error type", { error: { type: "", message: "m" } }],
+    ["a 4 KiB + 1 message", { error: { type: "E", message: "m".repeat(4097) } }],
+    ["a negative seq", { seq: -1 }],
+  ])("answers a failure with %s with INVALID_ARGUMENT and keeps the lease", async (_, bad) => {
+    const queue = `q-${randomUUID()}`;
+    await trigger(queue, {});
+    const worker = connect({ queue, pull: 1 });
+    const task = await worker.next("task");
+
+    const reply = await worker.failStep({
+      taskId: task.taskId,
+      attempt: task.attempt,
+      seq: 0,
+      name: "plan",
+      ...bad,
+    });
+
+    expect(reply).toMatchObject({
+      case: "failure",
+      value: { code: "INVALID_ARGUMENT", retryable: false },
+    });
+    expect(await leasedCount(queue)).toBe(1);
+  });
+});
+
 describe("engine shutdown", () => {
   it("ends every worker stream cleanly, so workers reconnect elsewhere", async () => {
     const stopping = new AbortController();

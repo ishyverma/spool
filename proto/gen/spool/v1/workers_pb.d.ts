@@ -50,6 +50,12 @@ export declare type ConnectRequest = Message<"spool.v1.ConnectRequest"> & {
      */
     value: Heartbeat;
     case: "heartbeat";
+  } | {
+    /**
+     * @generated from field: spool.v1.StepFailure step_failure = 6;
+     */
+    value: StepFailure;
+    case: "stepFailure";
   } | { case: undefined; value?: undefined };
 };
 
@@ -172,6 +178,97 @@ export declare type StepReport = Message<"spool.v1.StepReport"> & {
  * Use `create(StepReportSchema)` to create a new message.
  */
 export declare const StepReportSchema: GenMessage<StepReport>;
+
+/**
+ * A step's function threw. Answered with an Ack once the failure is recorded and the task
+ * released: the engine runs the step again after a backoff, or fails the run when the error
+ * is not retryable or the step has used its attempts. Either way the worker stops the run.
+ *
+ * @generated from message spool.v1.StepFailure
+ */
+export declare type StepFailure = Message<"spool.v1.StepFailure"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * @generated from field: int64 task_id = 2;
+   */
+  taskId: bigint;
+
+  /**
+   * @generated from field: int32 attempt = 3;
+   */
+  attempt: number;
+
+  /**
+   * The step that failed: always the next one not yet recorded.
+   *
+   * @generated from field: int32 seq = 4;
+   */
+  seq: number;
+
+  /**
+   * @generated from field: string name = 5;
+   */
+  name: string;
+
+  /**
+   * @generated from field: spool.v1.StepError error = 6;
+   */
+  error?: StepError | undefined;
+
+  /**
+   * False fails the run at once.
+   *
+   * @generated from field: bool retryable = 7;
+   */
+  retryable: boolean;
+
+  /**
+   * How many times the step may run in all, from 1 to 100.
+   *
+   * @generated from field: int32 max_attempts = 8;
+   */
+  maxAttempts: number;
+
+  /**
+   * @generated from field: int32 duration_ms = 9;
+   */
+  durationMs: number;
+};
+
+/**
+ * Describes the message spool.v1.StepFailure.
+ * Use `create(StepFailureSchema)` to create a new message.
+ */
+export declare const StepFailureSchema: GenMessage<StepFailure>;
+
+/**
+ * @generated from message spool.v1.StepError
+ */
+export declare type StepError = Message<"spool.v1.StepError"> & {
+  /**
+   * The error's class, such as "TypeError" or "RateLimitError".
+   *
+   * @generated from field: string type = 1;
+   */
+  type: string;
+
+  /**
+   * At most 4 KiB; never a stack trace or payload.
+   *
+   * @generated from field: string message = 2;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message spool.v1.StepError.
+ * Use `create(StepErrorSchema)` to create a new message.
+ */
+export declare const StepErrorSchema: GenMessage<StepError>;
 
 /**
  * Finishes a run with its output. Answered with an Ack or a Failure.
