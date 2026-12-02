@@ -38,6 +38,23 @@ export class LeaseLostError extends SpoolError {
   }
 }
 
+/**
+ * A step report names a different step than the journal holds at that position: the
+ * workflow's code changed while the run was in flight, so replaying it would hand stored
+ * results to the wrong steps. Not retryable.
+ */
+export class StepMismatchError extends SpoolError {
+  override readonly name = "StepMismatchError";
+  override readonly code = "STEP_MISMATCH";
+  override readonly retryable = false;
+
+  constructor(seq: number) {
+    super(
+      `step ${String(seq)} was recorded as a different step; the workflow changed while the run was in flight`,
+    );
+  }
+}
+
 /** The engine is at capacity; the same request may succeed after `retryAfterSeconds`. */
 export class OverloadedError extends SpoolError {
   override readonly name = "OverloadedError";

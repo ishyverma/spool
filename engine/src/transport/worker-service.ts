@@ -3,14 +3,16 @@ import {
   WorkerService,
   type ClaimTasksRequest,
   type CompleteTaskRequest,
+  type ReportStepRequest,
 } from "@spool/proto/spool/v1/workers_pb";
 import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import { z } from "zod";
-import { LeaseLostError } from "../domain/errors.js";
+import { LeaseLostError, StepMismatchError } from "../domain/errors.js";
 import type { EngineMetrics } from "../observability/metrics.js";
 import { claimTasksForWorker, type ClaimTasksCommand } from "../services/claim-tasks.js";
 import { completeTask, type CompleteTaskCommand } from "../services/complete-task.js";
+import { reportStep, type ReportStepCommand } from "../services/report-step.js";
 import { MAX_CLAIM_BATCH } from "../store/tasks.js";
 import { jsonAsValue, name, parseOrThrow, payload, valueAsJson } from "./validation.js";
 
@@ -34,6 +36,16 @@ const completeTaskSchema = z.object({
   output: payload,
 });
 
+const reportStepSchema = z.object({
+  taskId: z.bigint().min(1n).max(MAX_TASK_ID),
+  workerId: name,
+  attempt: z.number().int().min(1),
+  seq: z.number().int().min(0),
+  name,
+  output: payload,
+  durationMs: z.number().int().min(0),
+});
+
 function parseClaimTasks(request: ClaimTasksRequest): ClaimTasksCommand {
   return parseOrThrow(claimTasksSchema, {
     workerId: request.workerId,
@@ -49,6 +61,19 @@ function parseCompleteTask(request: CompleteTaskRequest): CompleteTaskCommand {
     workerId: request.workerId,
     attempt: request.attempt,
     output: valueAsJson(request.output, "output"),
+  });
+  return { ...parsed, taskId: parsed.taskId.toString() };
+}
+
+function parseReportStep(request: ReportStepRequest): ReportStepCommand {
+  const parsed = parseOrThrow(reportStepSchema, {
+    taskId: request.taskId,
+    workerId: request.workerId,
+    attempt: request.attempt,
+    seq: request.seq,
+    name: request.name,
+    output: valueAsJson(request.output, "output"),
+    durationMs: request.durationMs,
   });
   return { ...parsed, taskId: parsed.taskId.toString() };
 }
@@ -86,8 +111,34 @@ export function registerWorkerService(router: ConnectRouter, deps: WorkerService
           workflow: task.workflow,
           attempt: task.attempt,
           input: jsonAsValue(task.input),
+          journal: task.journal.map((entry) => ({
+            seq: entry.seq,
+            name: entry.name,
+            output: jsonAsValue(entry.output),
+          })),
         })),
       };
+    },
+
+    async reportStep(request) {
+      const command = parseReportStep(request);
+      const log = {
+        taskId: command.taskId,
+        attempt: command.attempt,
+        stepSeq: command.seq,
+        workerId: command.workerId,
+      };
+      try {
+        const result = await reportStep(deps, command);
+        deps.logger.debug({ ...log, recorded: result.recorded }, "step reported");
+        return result;
+      } catch (error) {
+        if (error instanceof LeaseLostError) deps.logger.warn(log, "stale step report rejected");
+        // A deploy changed a workflow under a running run: the operator must act.
+        if (error instanceof StepMismatchError)
+          deps.logger.error(log, "step does not match journal");
+        throw error;
+      }
     },
 
     async completeTask(request) {

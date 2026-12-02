@@ -24,6 +24,22 @@ Why it matters: the hash join reads the whole table on every claim, so its cost 
 
 Inner select: Index Scan on `tasks_leases`, `Index Cond: (lease_expires_at <= now())`.
 
+## Step report (`reportStep`) and journal (`loadJournals`)
+
+Setup as above, plus 20,000 running runs with 10 steps each (200,000 step rows), all tasks leased.
+
+| Query                                      | Plan                                                                                                    | Execution |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- | --------- |
+| `lockLeasedTask` (fence + `FOR UPDATE`)    | LockRows over Index Scan on `tasks_pkey`; owner, attempt and expiry are filters on one row              | 0.10 ms   |
+| `journalPosition`                          | Index Only Scan Backward on `steps_run_id_seq_pk` for the max (0 heap fetches), plus a point Index Scan | 0.17 ms   |
+| `insertStep`                               | Insert                                                                                                  | 0.12 ms   |
+| `markRunRunning` on an already running run | Index Scan on `runs_pkey`, the status filter removes the row: no write                                  | 0.06 ms   |
+| `extendLease`                              | Index Scan on `tasks_pkey`                                                                              | 0.07 ms   |
+| `loadJournals`, 100 runs (1,000 steps)     | Bitmap Index Scan on `steps_run_id_seq_pk`, Bitmap Heap Scan over 872 blocks, then sort                 | ~8 ms     |
+
+A step report is five statements on primary keys, about 0.5 ms of execution in one transaction; the round trips will cost more than the queries.
+
 ## Watch later
 
+- `loadJournals` touches nearly one heap block per step row (872 blocks for 1,000 rows), because the steps of one run are written at different times and land on different pages. A claim batch of 100 long runs costs milliseconds. If benchmarks show it, ship only journals the worker lacks, or cluster `steps` by run in the history partitions (M6).
 - If many ready tasks belong to workflows no worker serves, the `workflow` filter discards more rows per claim. Revisit when routing is built (D12).

@@ -230,3 +230,90 @@ describe("WorkerService validation", () => {
     expect(await outcomeOf(anonymous.completeTask(complete))).toBe(Code.Unauthenticated);
   });
 });
+
+describe("WorkerService.ReportStep", () => {
+  it("journals steps and hands them to the worker that takes over the run", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await trigger(queue, { topic: "replay" });
+    const first = await claimOne(queue, "worker-1");
+    const lease = { taskId: first.taskId, workerId: "worker-1", attempt: first.attempt };
+
+    const recorded = await worker.reportStep({
+      ...lease,
+      seq: 0,
+      name: "plan",
+      output: json({ queries: 2 }),
+      durationMs: 120,
+    });
+    const repeated = await worker.reportStep({
+      ...lease,
+      seq: 0,
+      name: "plan",
+      output: json({ queries: 2 }),
+      durationMs: 120,
+    });
+    await db.sql`
+      UPDATE tasks SET lease_expires_at = now() - interval '1 second' WHERE run_id = ${runId}`;
+    await db.sql`UPDATE tasks SET lease_owner = NULL, lease_expires_at = NULL WHERE run_id = ${runId}`;
+    const second = await claimOne(queue, "worker-2");
+
+    expect(recorded.recorded).toBe(true);
+    expect(repeated.recorded).toBe(false);
+    expect(second.attempt).toBe(2);
+    expect(second.journal.map((entry) => ({ seq: entry.seq, name: entry.name }))).toEqual([
+      { seq: 0, name: "plan" },
+    ]);
+    const [entry] = second.journal;
+    expect(entry?.output === undefined ? undefined : toJson(ValueSchema, entry.output)).toEqual({
+      queries: 2,
+    });
+  });
+
+  it("tells a stale worker and a changed workflow apart by the spool-error-code header", async () => {
+    const queue = `q-${randomUUID()}`;
+    await trigger(queue, 1);
+    const task = await claimOne(queue);
+    const report = { taskId: task.taskId, attempt: task.attempt, output: json(1), durationMs: 0 };
+    await worker.reportStep({ ...report, workerId: "worker-1", seq: 0, name: "plan" });
+
+    const mismatch = await connectErrorOf(
+      worker.reportStep({ ...report, workerId: "worker-1", seq: 0, name: "renamed" }),
+    );
+    const stale = await connectErrorOf(
+      worker.reportStep({ ...report, workerId: "someone-else", seq: 1, name: "next" }),
+    );
+    const gap = await connectErrorOf(
+      worker.reportStep({ ...report, workerId: "worker-1", seq: 5, name: "later" }),
+    );
+
+    expect(mismatch.code).toBe(Code.FailedPrecondition);
+    expect(mismatch.metadata.get("spool-error-code")).toBe("STEP_MISMATCH");
+    expect(stale.code).toBe(Code.FailedPrecondition);
+    expect(stale.metadata.get("spool-error-code")).toBe("LEASE_LOST");
+    expect(gap.code).toBe(Code.InvalidArgument);
+    expect(gap.metadata.get("spool-error-code")).toBe("INVALID_ARGUMENT");
+  });
+
+  const report = {
+    taskId: 1n,
+    workerId: "w",
+    attempt: 1,
+    seq: 0,
+    name: "plan",
+    output: json(1),
+    durationMs: 0,
+  };
+
+  it.each([
+    ["a negative seq", { ...report, seq: -1 }],
+    ["an empty step name", { ...report, name: "" }],
+    ["a step name over 128 characters", { ...report, name: "x".repeat(129) }],
+    ["a negative duration", { ...report, durationMs: -1 }],
+    ["no output", { ...report, output: undefined }],
+    ["an output over 256 KiB", { ...report, output: json("x".repeat(256 * 1024)) }],
+    ["task id 0", { ...report, taskId: 0n }],
+    ["attempt 0", { ...report, attempt: 0 }],
+  ])("rejects a report with %s as INVALID_ARGUMENT", async (_, request) => {
+    expect(await outcomeOf(worker.reportStep(request))).toBe(Code.InvalidArgument);
+  });
+});
