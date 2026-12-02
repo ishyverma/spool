@@ -34,7 +34,7 @@ Notifications are lost while a listener is disconnected, `LISTEN` does not work 
 
 ## What if workflow code changes while runs are in flight?
 
-Each step is checked by name at its sequence number during replay; a mismatch fails loudly instead of returning the wrong stored result. Safe rollouts use a new workflow name or version.
+Each step is checked by name at its sequence number: the engine rejects a report whose name differs from the journal with `STEP_MISMATCH` and logs it as an error, instead of handing stored results to the wrong steps. Safe rollouts use a new workflow name or version.
 
 ## How do you stop one tenant starving others?
 

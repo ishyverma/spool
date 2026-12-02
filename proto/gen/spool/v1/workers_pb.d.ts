@@ -101,6 +101,14 @@ export declare type ClaimedTask = Message<"spool.v1.ClaimedTask"> & {
    * @generated from field: google.protobuf.Value input = 6;
    */
   input?: Value | undefined;
+
+  /**
+   * Steps already recorded for this run, in seq order from 0. The worker replays these
+   * instead of running them again.
+   *
+   * @generated from field: repeated spool.v1.JournalEntry journal = 7;
+   */
+  journal: JournalEntry[];
 };
 
 /**
@@ -108,6 +116,32 @@ export declare type ClaimedTask = Message<"spool.v1.ClaimedTask"> & {
  * Use `create(ClaimedTaskSchema)` to create a new message.
  */
 export declare const ClaimedTaskSchema: GenMessage<ClaimedTask>;
+
+/**
+ * @generated from message spool.v1.JournalEntry
+ */
+export declare type JournalEntry = Message<"spool.v1.JournalEntry"> & {
+  /**
+   * @generated from field: int32 seq = 1;
+   */
+  seq: number;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: google.protobuf.Value output = 3;
+   */
+  output?: Value | undefined;
+};
+
+/**
+ * Describes the message spool.v1.JournalEntry.
+ * Use `create(JournalEntrySchema)` to create a new message.
+ */
+export declare const JournalEntrySchema: GenMessage<JournalEntry>;
 
 /**
  * @generated from message spool.v1.CompleteTaskRequest
@@ -155,6 +189,79 @@ export declare type CompleteTaskResponse = Message<"spool.v1.CompleteTaskRespons
 export declare const CompleteTaskResponseSchema: GenMessage<CompleteTaskResponse>;
 
 /**
+ * @generated from message spool.v1.ReportStepRequest
+ */
+export declare type ReportStepRequest = Message<"spool.v1.ReportStepRequest"> & {
+  /**
+   * @generated from field: int64 task_id = 1;
+   */
+  taskId: bigint;
+
+  /**
+   * @generated from field: string worker_id = 2;
+   */
+  workerId: string;
+
+  /**
+   * @generated from field: int32 attempt = 3;
+   */
+  attempt: number;
+
+  /**
+   * Position of the step in the run, from 0; must be the next one or a recorded one.
+   *
+   * @generated from field: int32 seq = 4;
+   */
+  seq: number;
+
+  /**
+   * Stable across replays; checked against the journal.
+   *
+   * @generated from field: string name = 5;
+   */
+  name: string;
+
+  /**
+   * Any JSON value, at most 256 KiB; required.
+   *
+   * @generated from field: google.protobuf.Value output = 6;
+   */
+  output?: Value | undefined;
+
+  /**
+   * How long the step ran. A duration rather than worker timestamps, so worker clock
+   * skew cannot distort the timeline.
+   *
+   * @generated from field: int32 duration_ms = 7;
+   */
+  durationMs: number;
+};
+
+/**
+ * Describes the message spool.v1.ReportStepRequest.
+ * Use `create(ReportStepRequestSchema)` to create a new message.
+ */
+export declare const ReportStepRequestSchema: GenMessage<ReportStepRequest>;
+
+/**
+ * @generated from message spool.v1.ReportStepResponse
+ */
+export declare type ReportStepResponse = Message<"spool.v1.ReportStepResponse"> & {
+  /**
+   * False when the step was already recorded and this report changed nothing.
+   *
+   * @generated from field: bool recorded = 1;
+   */
+  recorded: boolean;
+};
+
+/**
+ * Describes the message spool.v1.ReportStepResponse.
+ * Use `create(ReportStepResponseSchema)` to create a new message.
+ */
+export declare const ReportStepResponseSchema: GenMessage<ReportStepResponse>;
+
+/**
  * Lets a worker take runs and report their results. Temporary unary form for the walking
  * skeleton; the bidirectional worker stream replaces it (DECISIONS.md D18).
  *
@@ -183,6 +290,20 @@ export declare const WorkerService: GenService<{
     methodKind: "unary";
     input: typeof CompleteTaskRequestSchema;
     output: typeof CompleteTaskResponseSchema;
+  },
+  /**
+   * Records one finished step in the run's journal and extends the lease. Fenced like
+   * CompleteTask. Repeating a recorded step under the same name is acknowledged without
+   * change, so a retry after a lost reply is safe; a different name at a recorded seq is
+   * rejected with FAILED_PRECONDITION. Errors carry a `spool-error-code` header
+   * (LEASE_LOST, STEP_MISMATCH, INVALID_ARGUMENT, ...).
+   *
+   * @generated from rpc spool.v1.WorkerService.ReportStep
+   */
+  reportStep: {
+    methodKind: "unary";
+    input: typeof ReportStepRequestSchema;
+    output: typeof ReportStepResponseSchema;
   },
 }>;
 

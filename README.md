@@ -2,7 +2,7 @@
 
 Durable execution for AI agents on plain Postgres.
 
-**Status: early development.** Runs can be triggered, claimed by a worker and completed with fencing over a temporary unary worker API; durable steps and the worker SDK are not built yet. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
+**Status: early development.** Runs can be triggered, claimed by a worker, journalled step by step and completed with fencing over a temporary unary worker API; a run whose worker dies resumes on another worker with its recorded steps. The worker stream and SDK (`ctx.step()`) are not built yet. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
 
 ## Run it locally
 

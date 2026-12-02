@@ -54,3 +54,13 @@ export async function succeedRun(
     WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("succeeded")}::text[])`;
   return rows.count === 1;
 }
+
+/**
+ * Moves a run to running when its first step is recorded. Writes nothing once it is
+ * already running, so later steps add no write to runs.
+ */
+export async function markRunRunning(tx: Queryable, runId: string): Promise<void> {
+  await tx`
+    UPDATE runs SET status = 'running', updated_at = now()
+    WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("running")}::text[])`;
+}

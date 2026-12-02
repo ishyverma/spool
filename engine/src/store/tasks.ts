@@ -145,3 +145,32 @@ export async function deleteLeasedTask(
     RETURNING run_id AS "runId"`;
   return row?.runId;
 }
+
+/**
+ * Locks a task only while `owner` still holds its lease for `attempt`, and returns its
+ * run id; undefined means the lease was lost. The same fencing as deleteLeasedTask, for
+ * changes that keep the task. The row lock serialises every other report, completion,
+ * claim and reaper for this task until the transaction ends.
+ *
+ * Plan: primary-key lookup on tasks_pkey.
+ */
+export async function lockLeasedTask(
+  tx: Queryable,
+  lease: LeaseToken,
+): Promise<string | undefined> {
+  const [row] = await tx<{ runId: string }[]>`
+    SELECT run_id AS "runId" FROM tasks
+    WHERE id = ${lease.taskId}::bigint
+      AND lease_owner = ${lease.owner}
+      AND attempt = ${lease.attempt}
+      AND lease_expires_at > now()
+    FOR UPDATE`;
+  return row?.runId;
+}
+
+/** Restarts a held lease's clock from the database's now(); callers have fenced the lease. */
+export async function extendLease(tx: Queryable, taskId: string, leaseMs: number): Promise<void> {
+  await tx`
+    UPDATE tasks SET lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000})
+    WHERE id = ${taskId}::bigint`;
+}

@@ -9,7 +9,7 @@ import { file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
  * Describes the file spool/v1/workers.proto.
  */
 export const file_spool_v1_workers = /*@__PURE__*/
-  fileDesc("ChZzcG9vbC92MS93b3JrZXJzLnByb3RvEghzcG9vbC52MSJqChFDbGFpbVRhc2tzUmVxdWVzdBIRCgl3b3JrZXJfaWQYASABKAkSEQoJd29ya2Zsb3dzGAIgAygJEhEKCW1heF90YXNrcxgDIAEoBRISCgVxdWV1ZRgEIAEoCUgAiAEBQggKBl9xdWV1ZSI6ChJDbGFpbVRhc2tzUmVzcG9uc2USJAoFdGFza3MYASADKAsyFS5zcG9vbC52MS5DbGFpbWVkVGFzayKLAQoLQ2xhaW1lZFRhc2sSDwoHdGFza19pZBgBIAEoAxIOCgZydW5faWQYAiABKAkSEQoJdGVuYW50X2lkGAMgASgJEhAKCHdvcmtmbG93GAQgASgJEg8KB2F0dGVtcHQYBSABKAUSJQoFaW5wdXQYBiABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUicgoTQ29tcGxldGVUYXNrUmVxdWVzdBIPCgd0YXNrX2lkGAEgASgDEhEKCXdvcmtlcl9pZBgCIAEoCRIPCgdhdHRlbXB0GAMgASgFEiYKBm91dHB1dBgEIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZSIWChRDb21wbGV0ZVRhc2tSZXNwb25zZTKrAQoNV29ya2VyU2VydmljZRJJCgpDbGFpbVRhc2tzEhsuc3Bvb2wudjEuQ2xhaW1UYXNrc1JlcXVlc3QaHC5zcG9vbC52MS5DbGFpbVRhc2tzUmVzcG9uc2UiABJPCgxDb21wbGV0ZVRhc2sSHS5zcG9vbC52MS5Db21wbGV0ZVRhc2tSZXF1ZXN0Gh4uc3Bvb2wudjEuQ29tcGxldGVUYXNrUmVzcG9uc2UiAGIGcHJvdG8z", [file_google_protobuf_struct]);
+  fileDesc("ChZzcG9vbC92MS93b3JrZXJzLnByb3RvEghzcG9vbC52MSJqChFDbGFpbVRhc2tzUmVxdWVzdBIRCgl3b3JrZXJfaWQYASABKAkSEQoJd29ya2Zsb3dzGAIgAygJEhEKCW1heF90YXNrcxgDIAEoBRISCgVxdWV1ZRgEIAEoCUgAiAEBQggKBl9xdWV1ZSI6ChJDbGFpbVRhc2tzUmVzcG9uc2USJAoFdGFza3MYASADKAsyFS5zcG9vbC52MS5DbGFpbWVkVGFzayK0AQoLQ2xhaW1lZFRhc2sSDwoHdGFza19pZBgBIAEoAxIOCgZydW5faWQYAiABKAkSEQoJdGVuYW50X2lkGAMgASgJEhAKCHdvcmtmbG93GAQgASgJEg8KB2F0dGVtcHQYBSABKAUSJQoFaW5wdXQYBiABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSJwoHam91cm5hbBgHIAMoCzIWLnNwb29sLnYxLkpvdXJuYWxFbnRyeSJRCgxKb3VybmFsRW50cnkSCwoDc2VxGAEgASgFEgwKBG5hbWUYAiABKAkSJgoGb3V0cHV0GAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlInIKE0NvbXBsZXRlVGFza1JlcXVlc3QSDwoHdGFza19pZBgBIAEoAxIRCgl3b3JrZXJfaWQYAiABKAkSDwoHYXR0ZW1wdBgDIAEoBRImCgZvdXRwdXQYBCABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUiFgoUQ29tcGxldGVUYXNrUmVzcG9uc2UioAEKEVJlcG9ydFN0ZXBSZXF1ZXN0Eg8KB3Rhc2tfaWQYASABKAMSEQoJd29ya2VyX2lkGAIgASgJEg8KB2F0dGVtcHQYAyABKAUSCwoDc2VxGAQgASgFEgwKBG5hbWUYBSABKAkSJgoGb3V0cHV0GAYgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlEhMKC2R1cmF0aW9uX21zGAcgASgFIiYKElJlcG9ydFN0ZXBSZXNwb25zZRIQCghyZWNvcmRlZBgBIAEoCDL2AQoNV29ya2VyU2VydmljZRJJCgpDbGFpbVRhc2tzEhsuc3Bvb2wudjEuQ2xhaW1UYXNrc1JlcXVlc3QaHC5zcG9vbC52MS5DbGFpbVRhc2tzUmVzcG9uc2UiABJPCgxDb21wbGV0ZVRhc2sSHS5zcG9vbC52MS5Db21wbGV0ZVRhc2tSZXF1ZXN0Gh4uc3Bvb2wudjEuQ29tcGxldGVUYXNrUmVzcG9uc2UiABJJCgpSZXBvcnRTdGVwEhsuc3Bvb2wudjEuUmVwb3J0U3RlcFJlcXVlc3QaHC5zcG9vbC52MS5SZXBvcnRTdGVwUmVzcG9uc2UiAGIGcHJvdG8z", [file_google_protobuf_struct]);
 
 /**
  * Describes the message spool.v1.ClaimTasksRequest.
@@ -33,18 +33,39 @@ export const ClaimedTaskSchema = /*@__PURE__*/
   messageDesc(file_spool_v1_workers, 2);
 
 /**
+ * Describes the message spool.v1.JournalEntry.
+ * Use `create(JournalEntrySchema)` to create a new message.
+ */
+export const JournalEntrySchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 3);
+
+/**
  * Describes the message spool.v1.CompleteTaskRequest.
  * Use `create(CompleteTaskRequestSchema)` to create a new message.
  */
 export const CompleteTaskRequestSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 3);
+  messageDesc(file_spool_v1_workers, 4);
 
 /**
  * Describes the message spool.v1.CompleteTaskResponse.
  * Use `create(CompleteTaskResponseSchema)` to create a new message.
  */
 export const CompleteTaskResponseSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 4);
+  messageDesc(file_spool_v1_workers, 5);
+
+/**
+ * Describes the message spool.v1.ReportStepRequest.
+ * Use `create(ReportStepRequestSchema)` to create a new message.
+ */
+export const ReportStepRequestSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 6);
+
+/**
+ * Describes the message spool.v1.ReportStepResponse.
+ * Use `create(ReportStepResponseSchema)` to create a new message.
+ */
+export const ReportStepResponseSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 7);
 
 /**
  * Lets a worker take runs and report their results. Temporary unary form for the walking
