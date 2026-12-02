@@ -48,17 +48,18 @@ curl -H 'content-type: application/json' \
 
 ## Configuration
 
-| Variable                    | Default     | Meaning                                                                                |
-| --------------------------- | ----------- | -------------------------------------------------------------------------------------- |
-| `DATABASE_URL`              | required    | `postgres://` URL                                                                      |
-| `SPOOL_API_KEY`             | required    | At least 32 characters; clients send `authorization: Bearer <key>`                     |
-| `SPOOL_HOST`                | `127.0.0.1` | Listen address                                                                         |
-| `SPOOL_PORT`                | `7070`      | Listen port; `0` picks a free one                                                      |
-| `SPOOL_MAX_QUEUE_DEPTH`     | `100000`    | Above this many active tasks, triggers get `429` with `Retry-After`                    |
-| `SPOOL_RETRY_AFTER_SECONDS` | `2`         | Value of `Retry-After` when shedding load                                              |
-| `SPOOL_DB_POOL_SIZE`        | `10`        | Postgres connections per engine process; shown as `spool-engine` in `pg_stat_activity` |
-| `SPOOL_LEASE_SECONDS`       | `30`        | How long a worker's claim holds a task before another worker may take it               |
-| `SPOOL_LOG_LEVEL`           | `info`      | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                   |
+| Variable                    | Default     | Meaning                                                                                                 |
+| --------------------------- | ----------- | ------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`              | required    | `postgres://` URL                                                                                       |
+| `SPOOL_API_KEY`             | required    | At least 32 characters; clients send `authorization: Bearer <key>`                                      |
+| `SPOOL_HOST`                | `127.0.0.1` | Listen address                                                                                          |
+| `SPOOL_PORT`                | `7070`      | Listen port; `0` picks a free one                                                                       |
+| `SPOOL_MAX_QUEUE_DEPTH`     | `100000`    | Above this many active tasks, triggers get `429` with `Retry-After`                                     |
+| `SPOOL_RETRY_AFTER_SECONDS` | `2`         | Value of `Retry-After` when shedding load                                                               |
+| `SPOOL_DB_POOL_SIZE`        | `10`        | Postgres connections per engine process; shown as `spool-engine` in `pg_stat_activity`                  |
+| `SPOOL_LEASE_SECONDS`       | `30`        | How long a worker's claim holds a task before another worker may take it                                |
+| `SPOOL_REAPER_INTERVAL_MS`  | `500`       | How often expired leases return to the queue; a crashed worker's run restarts after the lease plus this |
+| `SPOOL_LOG_LEVEL`           | `info`      | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                                    |
 
 The engine applies database migrations on start and stops gracefully on `SIGTERM` or `SIGINT`. If the database is unreachable, calls fail with `UNAVAILABLE` (HTTP 503); retry them with the same idempotency key.
 

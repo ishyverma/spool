@@ -2,6 +2,7 @@ import type { Logger } from "pino";
 import postgres from "postgres";
 import type { Config } from "./config.js";
 import { startQueueDepthMonitor } from "./loops/queue-depth.js";
+import { startReaper } from "./loops/reaper.js";
 import { createMetrics } from "./observability/metrics.js";
 import { AdmissionControl } from "./services/admission.js";
 import { applyMigrations } from "./store/migrate.js";
@@ -33,17 +34,22 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
       intervalMs: QUEUE_DEPTH_INTERVAL_MS,
       logger,
     });
+    // Every replica reaps; SKIP LOCKED keeps them from releasing a task twice.
+    const reaper = startReaper({ sql, intervalMs: config.reaperIntervalMs, metrics, logger });
     try {
       const server = await startServer({ ...config, sql, logger, admission, metrics });
       return {
         url: server.url,
         async stop() {
+          // Requests first, so nothing claims or completes while the loops wind down.
           await server.close();
+          await reaper.stop();
           await monitor.stop();
           await sql.end();
         },
       };
     } catch (error) {
+      await reaper.stop();
       await monitor.stop();
       throw error;
     }

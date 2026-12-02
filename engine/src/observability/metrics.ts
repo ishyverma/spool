@@ -8,6 +8,8 @@ export interface EngineMetrics {
   readonly registry: Registry;
   /** Completions rejected by fencing: zombie or slow workers caught. */
   readonly fencedCompletions: Counter;
+  /** Leases the reaper released: crashed or stuck workers. */
+  readonly leaseExpired: Counter;
 }
 
 export function createMetrics(): EngineMetrics {
@@ -17,6 +19,11 @@ export function createMetrics(): EngineMetrics {
     fencedCompletions: new Counter({
       name: "spool_fenced_completions_total",
       help: "Completions rejected because the worker no longer held the lease for its attempt",
+      registers: [registry],
+    }),
+    leaseExpired: new Counter({
+      name: "spool_lease_expired_total",
+      help: "Task leases that expired and were returned to the queue by the reaper",
       registers: [registry],
     }),
   };
