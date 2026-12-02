@@ -1,15 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { toJson, type JsonValue } from "@bufbuild/protobuf";
+import http2 from "node:http2";
+import { create, toBinary, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { Code } from "@connectrpc/connect";
+import { ConnectRequestSchema } from "@spool/proto/spool/v1/workers_pb";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
 import { releaseExpiredLeases } from "../../src/store/tasks.js";
 import type { RunningServer } from "../../src/transport/server.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
-import { grpcTransport, runClient, startTestServer, transport } from "../support/server.js";
+import {
+  grpcTransport,
+  runClient,
+  startTestServer,
+  TEST_API_KEY,
+  transport,
+} from "../support/server.js";
 import { json, StreamWorker } from "../support/stream-worker.js";
+import { waitFor } from "../support/wait.js";
 
 let db: TestDatabase;
 let server: RunningServer;
@@ -371,6 +380,85 @@ describe("worker stream protocol errors", () => {
     const { error } = await worker.ended;
 
     expect(error?.code).toBe(Code.Unauthenticated);
+  });
+
+  describe("a worker that vanishes", () => {
+    /** The fields read here of pino's JSON lines, which it always writes. */
+    interface LogLine {
+      readonly level: number;
+      readonly msg: string;
+    }
+
+    /** Starts a server whose log lines a test can read. */
+    async function loggedServer() {
+      const lines: LogLine[] = [];
+      const logged = await startTestServer(db, {
+        logger: pino(
+          { level: "info" },
+          { write: (line: string) => lines.push(JSON.parse(line) as LogLine) },
+        ),
+      });
+      // Closing waits for every stream's handler to finish, so its last log line is written.
+      let closing: Promise<void> | undefined;
+      const close = () => (closing ??= logged.close());
+      return { logged, lines, close };
+    }
+
+    it("is logged as a disconnect, not an error, when it cancels its stream", async () => {
+      const { logged, lines, close } = await loggedServer();
+      try {
+        const worker = new StreamWorker(transport(logged.url), {
+          workerId: "w",
+          queue: "q",
+          pull: 5,
+        });
+        await worker.next("ready");
+
+        await worker.disconnect();
+
+        await waitFor(() => lines.some((l) => l.msg === "worker disconnected"), "the disconnect");
+        await close();
+        expect(lines.filter((l) => l.level >= 50)).toEqual([]);
+      } finally {
+        await close();
+      }
+    });
+
+    it("is logged as a disconnect, not an error, when its connection dies (kill -9)", async () => {
+      const { logged, lines, close } = await loggedServer();
+      try {
+        const session = http2.connect(logged.url);
+        const stream = session.request({
+          ":method": "POST",
+          ":path": "/spool.v1.WorkerService/Connect",
+          "content-type": "application/connect+proto",
+          authorization: `Bearer ${TEST_API_KEY}`,
+        });
+        const hello = toBinary(
+          ConnectRequestSchema,
+          create(ConnectRequestSchema, {
+            kind: {
+              case: "hello",
+              value: { workerId: "w", workflows: ["w"], queue: "q", pull: 5 },
+            },
+          }),
+        );
+        const envelope = Buffer.alloc(5 + hello.length);
+        envelope.writeUInt32BE(hello.length, 1);
+        envelope.set(hello, 5);
+        stream.write(envelope);
+        await new Promise((resolve) => stream.once("data", resolve));
+
+        // No RST_STREAM and no GOAWAY: the socket just closes, as when a process is killed.
+        session.socket.destroy();
+
+        await waitFor(() => lines.some((l) => l.msg === "worker disconnected"), "the disconnect");
+        await close();
+        expect(lines.filter((l) => l.level >= 50)).toEqual([]);
+      } finally {
+        await close();
+      }
+    });
   });
 
   it("answers an unexpected failure with a bare INTERNAL and logs it", async () => {

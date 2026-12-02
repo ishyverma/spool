@@ -1,6 +1,7 @@
 packages:
   - engine
   - proto
+  - sdk-ts
 
 # Install scripts stay disabled: buf and esbuild ship prebuilt binaries as optional
 # dependencies, and the rest are optional speedups.

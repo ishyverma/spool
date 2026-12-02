@@ -2,7 +2,7 @@
 
 Durable execution for AI agents on plain Postgres.
 
-**Status: early development.** Runs can be triggered and executed by workers over a bidirectional stream: steps are journalled, leases are kept alive by heartbeats and fenced, and a run whose worker dies resumes on another worker with its recorded steps. The SDK (`ctx.step()`) is not built yet. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
+**Status: early development.** Runs can be triggered and executed by workers over a bidirectional stream: steps are journalled, leases are kept alive by heartbeats and fenced, and a run whose worker dies resumes on another worker with its recorded steps. The TypeScript SDK runs workflows with `ctx.step()`. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
 
 ## Run it locally
 
@@ -31,7 +31,21 @@ curl -H 'content-type: application/json' \
 # {"runId":"01a2330f-…","created":true}   sending it again returns the same run with "created":false
 ```
 
-Workers connect over one bidirectional stream (`WorkerService.Connect`, HTTP/2 Connect or gRPC; see [`proto/spool/v1/workers.proto`](proto/spool/v1/workers.proto)): they pull tasks as they free slots, report each step, heartbeat and complete. The TypeScript SDK that hides this behind `ctx.step()` is next.
+Run it with a worker built on the [TypeScript SDK](sdk-ts/README.md):
+
+```ts
+import { Worker, workflow } from "@spool/sdk";
+
+const research = workflow("research-agent", async (ctx, input: { topic: string }) => {
+  const plan = await ctx.step("plan", () => llm.plan(input.topic));
+  const notes = await ctx.step("search", () => web.search(plan.query));
+  return ctx.step("write", () => llm.write(notes));
+});
+
+new Worker({ url: "http://127.0.0.1:7070", apiKey, workflows: [research] }).start();
+```
+
+Each step runs once and is recorded; if the worker dies, another one replays the recorded steps from the journal and carries on from the first unrecorded one. Workers talk to the engine over one bidirectional stream (`WorkerService.Connect`, HTTP/2 Connect or gRPC; see [`proto/spool/v1/workers.proto`](proto/spool/v1/workers.proto)), so other languages can implement the protocol.
 
 ## Configuration
 
