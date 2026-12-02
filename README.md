@@ -58,16 +58,18 @@ The demo starts its own engine on a free port and a worker, triggers a three-ste
 
 ```text
   0.9s  worker-a attempt 1: executing fetch-sources
-  2.4s  worker-a attempt 1: executing summarize
+  2.3s  worker-a attempt 1: executing summarize
+  2.4s  api       summarization request with key 01a23683-…:1: applied
   3.2s  demo      kill -9 worker-a in the middle of "summarize"; recorded so far: fetch-sources
   5.1s  worker-b attempt 2: workflow starts from the top
   5.1s  worker-b attempt 2: fetch-sources returned from the journal, not executed
   5.1s  worker-b attempt 2: executing summarize
+  5.1s  api       summarization request with key 01a23683-…:1: duplicate key, not applied again
   6.6s  worker-b attempt 2: executing write-report
   8.2s  client    run succeeded with {"topic":"durable agents","summary":"2 sources on durable agents"}
 ```
 
-The interrupted step runs again: execution is at least once, and effects that must happen once need an idempotency key (M3). The same demo runs in CI (`chaos/test/kill-demo.test.ts`).
+The interrupted step runs again: execution is at least once. Its side effect, a call to a paid API, still happens once, because both attempts send the same `ctx.idempotencyKey` and the API deduplicates it. The same demo runs in CI (`chaos/test/kill-demo.test.ts`).
 
 ## Configuration
 

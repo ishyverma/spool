@@ -441,6 +441,83 @@ describe("Worker when steps fail", () => {
   });
 });
 
+describe("ctx.idempotencyKey against an API that deduplicates", () => {
+  /** A payment API that applies each idempotency key once, as Stripe does. */
+  function paymentApi() {
+    const calls: string[] = [];
+    const applied = new Map<string, number>();
+    return {
+      calls,
+      applied,
+      charge(key: string, cents: number): string {
+        calls.push(key);
+        if (!applied.has(key)) applied.set(key, cents);
+        return `charge-${key}`;
+      },
+    };
+  }
+
+  it("charges once when the step fails after the charge and runs again", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await engine.trigger("pay", queue, {});
+    const api = paymentApi();
+    let tries = 0;
+    const pay = workflow("pay", async (ctx) =>
+      ctx.step("charge", () => {
+        const receipt = api.charge(ctx.idempotencyKey, 4200);
+        tries += 1;
+        // The charge went through, but the step fails before it can be recorded.
+        if (tries === 1) throw new Error("timeout reading the response");
+        return receipt;
+      }),
+    );
+
+    start(engine, { workflows: [pay], queue });
+    await waitForStatus(runId, "succeeded");
+
+    expect(api.calls).toEqual([`${runId}:0`, `${runId}:0`]);
+    expect([...api.applied]).toEqual([[`${runId}:0`, 4200]]);
+    expect((await runStatus(db, runId)).output).toBe(`charge-${runId}:0`);
+  });
+
+  it("charges once when another worker takes the run over mid-step", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await engine.trigger("pay-over", queue, {});
+    const api = paymentApi();
+    const gate = Promise.withResolvers<undefined>();
+    const charged = Promise.withResolvers<undefined>();
+    const pay = (stalls: boolean) =>
+      workflow("pay-over", async (ctx) => {
+        await ctx.step("plan", () => "plan");
+        return ctx.step("charge", async () => {
+          const receipt = api.charge(ctx.idempotencyKey, 4200);
+          if (stalls) {
+            charged.resolve(undefined);
+            await gate.promise;
+          }
+          return receipt;
+        });
+      });
+    const logger = memoryLogger();
+    start(engine, { workflows: [pay(true)], queue, logger, concurrency: 1, workerId: "stalled" });
+    await charged.promise;
+
+    // The first worker stalls after charging; its lease is lost and another worker takes over.
+    await expireAndReap(runId);
+    start(engine, { workflows: [pay(false)], queue, concurrency: 1, workerId: "rescuer" });
+    await waitForStatus(runId, "succeeded");
+    gate.resolve(undefined);
+    await waitFor(
+      () => logger.entries.some((e) => e.fields.code === "LEASE_LOST"),
+      "the stalled worker to learn it lost the run",
+    );
+
+    expect(api.calls).toEqual([`${runId}:1`, `${runId}:1`]);
+    expect(api.applied.size).toBe(1);
+    expect((await journal(db, runId)).map((s) => s.name)).toEqual(["plan", "charge"]);
+  });
+});
+
 describe("Worker when its own run is reclaimed", () => {
   it("stops the stale attempt at once when it claims the same task again", async () => {
     const queue = `q-${randomUUID()}`;

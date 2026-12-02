@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import postgres from "postgres";
 import { isWorkerEvent, STEPS, WORKFLOW, type WorkerEvent } from "./events.js";
+import { startFakeApi, type FakeApi } from "./fake-api.js";
 import { JsonProcess, waitUntil } from "./processes.js";
 
 // The same from src/ (tests) and dist/ (make demo): both are two levels below the package.
@@ -99,7 +100,14 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
   const sql = postgres(options.databaseUrl, { max: 1, onnotice: () => undefined });
   const apiKey = randomBytes(24).toString("hex");
   const processes: JsonProcess[] = [];
+  let api: FakeApi | undefined;
   try {
+    api = await startFakeApi((call) => {
+      say(
+        `api       summarization request with key ${call.key}: ${call.applied ? "applied" : "duplicate key, not applied again"}`,
+      );
+    });
+    const apiUrl = api.url;
     const engine = new JsonProcess(ENGINE_ENTRY, {
       DATABASE_URL: options.databaseUrl,
       SPOOL_API_KEY: apiKey,
@@ -120,6 +128,7 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
       SPOOL_API_KEY: apiKey,
       DEMO_WORKER: name,
       DEMO_STEP_MS: String(stepMs),
+      DEMO_API_URL: apiUrl,
     });
     const victim = new JsonProcess(WORKER_ENTRY, workerEnv("worker-a"), onWorkerLine);
     processes.push(victim);
@@ -180,6 +189,8 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
     const engineErrors = engine.lines.filter((l) => isEngineLog(l) && l.level >= 50);
     const expectedOutput = { topic: "durable agents", summary: "2 sources on durable agents" };
 
+    const summarizeKey = `${runId}:${String(STEPS.indexOf("summarize"))}`;
+    const apiCalls = api.calls;
     const checks: Check[] = [
       check(
         "worker-a died in the middle of summarize, after fetch-sources was recorded",
@@ -223,6 +234,13 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
         journal.map((s) => `${String(s.seq)}:${s.name}`).join(", "),
       ),
       check(
+        "the paid API was called by both attempts with the same key and applied it once",
+        apiCalls.length === 2 &&
+          apiCalls.every((c) => c.key === summarizeKey) &&
+          apiCalls.filter((c) => c.applied).length === 1,
+        `${String(apiCalls.length)} call(s), ${String(apiCalls.filter((c) => c.applied).length)} applied, keys [${[...new Set(apiCalls.map((c) => c.key))].join(", ")}]`,
+      ),
+      check(
         "the engine logged no errors",
         engineErrors.length === 0,
         `${String(engineErrors.length)} error line(s)`,
@@ -239,6 +257,7 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
     for (const child of processes) child.signal("SIGKILL");
     await Promise.all(processes.map((p) => p.exited));
     await sql.end();
+    await api?.close();
   }
 }
 
