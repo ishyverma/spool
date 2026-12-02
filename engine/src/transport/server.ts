@@ -4,25 +4,31 @@ import net, { type Socket } from "node:net";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import type { Logger } from "pino";
 import type { Sql } from "postgres";
+import type { EngineMetrics } from "../observability/metrics.js";
 import type { AdmissionControl } from "../services/admission.js";
 import { requireApiKey } from "./auth.js";
 import { errorBoundary } from "./errors.js";
 import { detectProtocol } from "./protocol.js";
-import { MAX_INPUT_BYTES, registerRunService } from "./run-service.js";
+import { registerRunService } from "./run-service.js";
+import { MAX_PAYLOAD_BYTES } from "./validation.js";
+import { registerWorkerService } from "./worker-service.js";
 
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
 const DEFAULT_PROTOCOL_DETECT_TIMEOUT_MS = 10_000;
 /** A connection with no traffic for this long is closed (slow or abandoned clients). */
 const IDLE_TIMEOUT_MS = 60_000;
 
-/** Bounds what one request can make the server buffer; leaves room above the input cap. */
-const MAX_REQUEST_BYTES = MAX_INPUT_BYTES * 4;
+/** Bounds what one request can make the server buffer; leaves room above the payload cap. */
+const MAX_REQUEST_BYTES = MAX_PAYLOAD_BYTES * 4;
 
 export interface ServerOptions {
   readonly sql: Sql;
   readonly logger: Logger;
   readonly admission: AdmissionControl;
+  readonly metrics: EngineMetrics;
   readonly apiKey: string;
+  /** How long a worker's claim holds a task. */
+  readonly leaseMs: number;
   /** An IPv4 address or host name. */
   readonly host: string;
   /** 0 picks a free port. */
@@ -56,6 +62,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         sql: options.sql,
         admission: options.admission,
         logger: options.logger,
+      });
+      registerWorkerService(router, {
+        sql: options.sql,
+        metrics: options.metrics,
+        logger: options.logger,
+        leaseMs: options.leaseMs,
       });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.

@@ -14,7 +14,7 @@ What it cannot cover: an external API that accepts no idempotency key. A retry a
 
 ## What happens if a worker pauses for two minutes and then finishes?
 
-Its lease expires, another worker claims the task, and the claim increments `attempt`, the fencing token. The late worker's completion must match its owner, its attempt and a lease that has not expired; it matches nothing and is discarded. Claims, leases and the reaper are built and tested; the fenced completion arrives with the worker protocol (next milestone).
+Its lease expires, another worker claims the task, and the claim increments `attempt`, the fencing token. The late worker's completion must match its owner, its attempt and a lease that has not expired; it matches nothing, is discarded, and is counted in `spool_fenced_completions_total`. The worker gets `FAILED_PRECONDITION` and drops the task. The check and the run's move to succeeded are one transaction, so a run can never be finished by an older attempt after a newer one has claimed it; a chaos test with 1 ms leases and killed connections shows this with a database-side ledger.
 
 ## Why Postgres and not Redis or Kafka?
 
