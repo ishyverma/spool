@@ -2,7 +2,7 @@
 
 Durable execution for AI agents on plain Postgres.
 
-**Status: early development.** Runs can be triggered and executed by workers over a bidirectional stream: steps are journalled, leases are kept alive by heartbeats and fenced, and a run whose worker dies resumes on another worker with its recorded steps. The TypeScript SDK runs workflows with `ctx.step()`. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
+**Status: early development.** Runs can be triggered and executed by workers over a bidirectional stream: steps are journalled, leases are kept alive by heartbeats and fenced, a run whose worker dies resumes on another worker with its recorded steps, and failed steps are retried with backoff until they succeed or the run fails. The TypeScript SDK runs workflows with `ctx.step()`. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
 
 ## Run it locally
 
@@ -71,19 +71,22 @@ The interrupted step runs again: execution is at least once, and effects that mu
 
 ## Configuration
 
-| Variable                    | Default     | Meaning                                                                                                 |
-| --------------------------- | ----------- | ------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`              | required    | `postgres://` URL                                                                                       |
-| `SPOOL_API_KEY`             | required    | At least 32 characters; clients send `authorization: Bearer <key>`                                      |
-| `SPOOL_HOST`                | `127.0.0.1` | Listen address                                                                                          |
-| `SPOOL_PORT`                | `7070`      | Listen port; `0` picks a free one                                                                       |
-| `SPOOL_MAX_QUEUE_DEPTH`     | `100000`    | Above this many active tasks, triggers get `429` with `Retry-After`                                     |
-| `SPOOL_RETRY_AFTER_SECONDS` | `2`         | Value of `Retry-After` when shedding load                                                               |
-| `SPOOL_DB_POOL_SIZE`        | `10`        | Postgres connections per engine process; shown as `spool-engine` in `pg_stat_activity`                  |
-| `SPOOL_LEASE_SECONDS`       | `30`        | How long a worker's claim holds a task before another worker may take it                                |
-| `SPOOL_REAPER_INTERVAL_MS`  | `500`       | How often expired leases return to the queue; a crashed worker's run restarts after the lease plus this |
-| `SPOOL_POLL_INTERVAL_MS`    | `250`       | How often a connected worker with free slots looks for new work                                         |
-| `SPOOL_LOG_LEVEL`           | `info`      | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                                    |
+| Variable                    | Default     | Meaning                                                                                                    |
+| --------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`              | required    | `postgres://` URL                                                                                          |
+| `SPOOL_API_KEY`             | required    | At least 32 characters; clients send `authorization: Bearer <key>`                                         |
+| `SPOOL_HOST`                | `127.0.0.1` | Listen address                                                                                             |
+| `SPOOL_PORT`                | `7070`      | Listen port; `0` picks a free one                                                                          |
+| `SPOOL_MAX_QUEUE_DEPTH`     | `100000`    | Above this many active tasks, triggers get `429` with `Retry-After`                                        |
+| `SPOOL_RETRY_AFTER_SECONDS` | `2`         | Value of `Retry-After` when shedding load                                                                  |
+| `SPOOL_DB_POOL_SIZE`        | `10`        | Postgres connections per engine process; shown as `spool-engine` in `pg_stat_activity`                     |
+| `SPOOL_LEASE_SECONDS`       | `30`        | How long a worker's claim holds a task before another worker may take it                                   |
+| `SPOOL_REAPER_INTERVAL_MS`  | `500`       | How often expired leases return to the queue; a crashed worker's run restarts after the lease plus this    |
+| `SPOOL_POLL_INTERVAL_MS`    | `250`       | How often a connected worker with free slots looks for new work                                            |
+| `SPOOL_RETRY_BASE_MS`       | `1000`      | A failed step's first retry waits a random time up to this; each further retry doubles it                  |
+| `SPOOL_RETRY_CAP_MS`        | `600000`    | No retry waits longer than this                                                                            |
+| `SPOOL_MAX_LEASE_EXPIRIES`  | `5`         | A run whose lease expires this many times in a row without progress fails (its step keeps killing workers) |
+| `SPOOL_LOG_LEVEL`           | `info`      | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                                       |
 
 The engine applies database migrations on start and stops gracefully on `SIGTERM` or `SIGINT`. If the database is unreachable, calls fail with `UNAVAILABLE` (HTTP 503); retry them with the same idempotency key.
 

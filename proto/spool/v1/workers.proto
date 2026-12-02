@@ -23,6 +23,7 @@ message ConnectRequest {
     StepReport step = 3;
     Completion completion = 4;
     Heartbeat heartbeat = 5;
+    StepFailure step_failure = 6;
   }
 }
 
@@ -56,6 +57,31 @@ message StepReport {
   google.protobuf.Value output = 6;
   // How long the step ran; a duration, so worker clock skew cannot distort timelines.
   int32 duration_ms = 7;
+}
+
+// A step's function threw. Answered with an Ack once the failure is recorded and the task
+// released: the engine runs the step again after a backoff, or fails the run when the error
+// is not retryable or the step has used its attempts. Either way the worker stops the run.
+message StepFailure {
+  uint64 request_id = 1;
+  int64 task_id = 2;
+  int32 attempt = 3;
+  // The step that failed: always the next one not yet recorded.
+  int32 seq = 4;
+  string name = 5;
+  StepError error = 6;
+  // False fails the run at once.
+  bool retryable = 7;
+  // How many times the step may run in all, from 1 to 100.
+  int32 max_attempts = 8;
+  int32 duration_ms = 9;
+}
+
+message StepError {
+  // The error's class, such as "TypeError" or "RateLimitError".
+  string type = 1;
+  // At most 4 KiB; never a stack trace or payload.
+  string message = 2;
 }
 
 // Finishes a run with its output. Answered with an Ack or a Failure.

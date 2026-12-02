@@ -110,6 +110,108 @@ describe("reaper", () => {
     expect(counted.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(400);
   });
 
+  describe("with a lease-expiry cap", () => {
+    /** A run whose task's lease has already expired `expiries` times in a row and again now. */
+    async function runExpiredTimes(queue: string, expiries: number): Promise<string> {
+      const [run] = await db.sql<{ id: string }[]>`
+        INSERT INTO runs (id, tenant_id, workflow, status, input)
+        VALUES (uuidv7(), 't', 'w', 'running', '{}') RETURNING id`;
+      if (run === undefined) throw new Error("no run");
+      await db.sql`
+        INSERT INTO tasks (run_id, queue, tenant_id, workflow, attempt, lease_expiries,
+                           lease_owner, lease_expires_at)
+        VALUES (${run.id}, ${queue}, 't', 'w', ${expiries + 1}, ${expiries},
+                'crashed-worker', now() - interval '1 second')`;
+      return run.id;
+    }
+
+    async function runState(runId: string) {
+      const [row] = await db.sql<{ status: string; error: unknown; hasTask: boolean }[]>`
+        SELECT status, error, EXISTS (SELECT 1 FROM tasks WHERE run_id = runs.id) AS "hasTask"
+        FROM runs WHERE id = ${runId}`;
+      return row;
+    }
+
+    it("fails a run whose lease expired the maximum number of times in a row", async () => {
+      const queue = `q-${randomUUID()}`;
+      const doomed = await runExpiredTimes(queue, 2);
+      const spared = await runExpiredTimes(queue, 1);
+      const metrics = createMetrics();
+      const reaper = startReaper({
+        sql: db.sql,
+        intervalMs: 3_600_000,
+        maxLeaseExpiries: 3,
+        metrics,
+        logger: silent,
+      });
+
+      try {
+        await reaper.sweep();
+      } finally {
+        await reaper.stop();
+      }
+
+      expect(await runState(doomed)).toEqual({
+        status: "failed",
+        hasTask: false,
+        error: {
+          reason: "lease_expired",
+          leaseExpiries: 3,
+          message:
+            "the lease expired 3 times in a row without a step being recorded: the workers running it keep dying or stalling",
+        },
+      });
+      expect(await runState(spared)).toMatchObject({ status: "running", hasTask: true });
+      const [task] = await db.sql<{ owner: string | null; expiries: number }[]>`
+        SELECT lease_owner AS owner, lease_expiries AS expiries FROM tasks WHERE run_id = ${spared}`;
+      expect(task).toEqual({ owner: null, expiries: 2 });
+      const failed = await metrics.runsFailed.get();
+      expect(failed.values).toEqual([
+        expect.objectContaining({ value: 1, labels: { reason: "lease_expired" } }),
+      ]);
+    });
+
+    it("fails each exhausted run exactly once when several engines reap at the same time", async () => {
+      const queue = `q-${randomUUID()}`;
+      const runIds = await Promise.all(
+        Array.from({ length: 100 }, (_, i) => runExpiredTimes(queue, i % 2 === 0 ? 4 : 0)),
+      );
+      const metrics = Array.from({ length: 4 }, () => createMetrics());
+      const reapers = metrics.map((m) =>
+        startReaper({
+          sql: db.sql,
+          intervalMs: 1,
+          batchSize: 7,
+          maxLeaseExpiries: 5,
+          metrics: m,
+          logger: silent,
+        }),
+      );
+
+      try {
+        await waitFor(async () => {
+          const [row] = await db.sql<{ pending: number }[]>`
+            SELECT count(*)::int AS pending FROM tasks
+            WHERE queue = ${queue} AND lease_owner IS NOT NULL`;
+          return row?.pending === 0;
+        }, "every expired lease to be handled");
+      } finally {
+        await Promise.all(reapers.map((reaper) => reaper.stop()));
+      }
+
+      const states = await Promise.all(runIds.map(runState));
+      expect(states.filter((s) => s?.status === "failed")).toHaveLength(50);
+      expect(states.filter((s) => s?.status === "running" && s.hasTask)).toHaveLength(50);
+      const failedCounts = await Promise.all(
+        metrics.map(async (m) =>
+          (await m.runsFailed.get()).values.reduce((n, v) => n + v.value, 0),
+        ),
+      );
+      // Other tests share the database, so the total may include their runs.
+      expect(failedCounts.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(50);
+    });
+  });
+
   it("logs a failed sweep and keeps going", async () => {
     const broken = await createTestDatabase();
     const warnings: string[] = [];

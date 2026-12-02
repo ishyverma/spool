@@ -181,6 +181,27 @@ describe("releaseExpiredLeases", () => {
     expect(row).toEqual({ lease_expiries: 1 });
   });
 
+  it("with a cap, leaves a task whose expiry would reach it for failExhaustedLeases", async () => {
+    const queue = freshQueue();
+    await seed(queue, 2);
+    await claimTasks(db.sql, request(queue, { owner: "crashed", limit: 2 }));
+    await expireLeases(queue);
+    await db.sql`
+      UPDATE tasks SET lease_expiries = 2
+      WHERE id = (SELECT min(id) FROM tasks WHERE queue = ${queue})`;
+
+    // The reaper is not scoped to a queue, so drain everything it would release.
+    while ((await releaseExpiredLeases(db.sql, 1000, 3)).length > 0);
+
+    const rows = await db.sql<{ owner: string | null; expiries: number }[]>`
+      SELECT lease_owner AS owner, lease_expiries AS expiries FROM tasks
+      WHERE queue = ${queue} ORDER BY id`;
+    expect(rows).toEqual([
+      { owner: "crashed", expiries: 2 },
+      { owner: null, expiries: 1 },
+    ]);
+  });
+
   it("leaves a live lease alone", async () => {
     const queue = freshQueue();
     await seed(queue, 1);

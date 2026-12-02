@@ -89,6 +89,32 @@ async function fencedCount(metrics: EngineMetrics): Promise<number> {
 }
 
 describe("reportStep", () => {
+  it("starts the retry counts over: a recorded step is progress", async () => {
+    const { task } = await claimedRun();
+    await db.sql`
+      UPDATE tasks SET step_failures = 2, lease_expiries = 4 WHERE id = ${task.taskId}::bigint`;
+
+    await reportStep(deps(), step(task, 0));
+
+    const [row] = await db.sql<{ stepFailures: number; leaseExpiries: number }[]>`
+      SELECT step_failures AS "stepFailures", lease_expiries AS "leaseExpiries"
+      FROM tasks WHERE id = ${task.taskId}::bigint`;
+    expect(row).toEqual({ stepFailures: 0, leaseExpiries: 0 });
+  });
+
+  it("does not count a repeated report as progress", async () => {
+    const { task } = await claimedRun();
+    await reportStep(deps(), step(task, 0));
+    await db.sql`
+      UPDATE tasks SET lease_expiries = 4 WHERE id = ${task.taskId}::bigint`;
+
+    await reportStep(deps(), step(task, 0));
+
+    const [row] = await db.sql<{ leaseExpiries: number }[]>`
+      SELECT lease_expiries AS "leaseExpiries" FROM tasks WHERE id = ${task.taskId}::bigint`;
+    expect(row).toEqual({ leaseExpiries: 4 });
+  });
+
   it("records the step, marks the run running and extends the lease, in one transaction", async () => {
     const { task } = await claimedRun();
     await db.sql`

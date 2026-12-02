@@ -55,6 +55,7 @@ describe("database connection loss seen by API clients", () => {
         metrics: createMetrics(),
         leaseMs: 30_000,
         pollIntervalMs: 250,
+        retry: { baseMs: 10, capMs: 100 },
         stopping: new AbortController().signal,
         apiKey: TEST_API_KEY,
         host: "127.0.0.1",

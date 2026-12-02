@@ -12,6 +12,7 @@ import { detectProtocol } from "./protocol.js";
 import { registerRunService } from "./run-service.js";
 import { MAX_PAYLOAD_BYTES } from "./validation.js";
 import { registerWorkerService } from "./worker-service.js";
+import type { RetryPolicy } from "../domain/retry.js";
 
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
 const DEFAULT_PROTOCOL_DETECT_TIMEOUT_MS = 10_000;
@@ -31,6 +32,8 @@ export interface ServerOptions {
   readonly leaseMs: number;
   /** How often a worker stream with free slots looks for work when none was found. */
   readonly pollIntervalMs: number;
+  /** When a failed step runs again. */
+  readonly retry: RetryPolicy;
   /** Aborted at shutdown, before close(): worker streams stop claiming and end. */
   readonly stopping: AbortSignal;
   /** An IPv4 address or host name. */
@@ -73,6 +76,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         logger: options.logger,
         leaseMs: options.leaseMs,
         pollIntervalMs: options.pollIntervalMs,
+        retry: options.retry,
         stopping: options.stopping,
       });
     },

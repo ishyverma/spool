@@ -34,13 +34,29 @@ Execution is at least once: if a worker dies after a step ran but before it was 
 
 ## When things go wrong
 
-| Situation                                         | What the worker does                                                                                     |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| The connection to the engine drops                | Runs keep going; reports wait and are resent on the next connection. Reconnects with full-jitter backoff |
-| The lease is lost (worker stalled, run reclaimed) | `ctx.signal` aborts and the run stops before its next step. Another worker continues it from the journal |
-| A step was renamed or reordered mid-run           | The run stops with an error log before anything runs                                                     |
-| The workflow throws                               | Logged; the lease expires and the run is tried again. Recording failures and retry limits come with M3   |
-| `stop()`                                          | No new work; running runs finish (up to `drainTimeoutMs`, 30 s by default), then the stream closes       |
+| Situation                                         | What the worker does                                                                                                                                                            |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The connection to the engine drops                | Runs keep going; reports wait and are resent on the next connection. Reconnects with full-jitter backoff                                                                        |
+| The lease is lost (worker stalled, run reclaimed) | `ctx.signal` aborts and the run stops before its next step. Another worker continues it from the journal                                                                        |
+| A step was renamed or reordered mid-run           | The run stops with an error log before anything runs                                                                                                                            |
+| A step throws                                     | The failure is recorded and the run stops here; the engine runs it again from that step after a growing random delay, up to `maxAttempts` times (default 3), then fails the run |
+| A step throws `NonRetryableError`                 | The run fails at once                                                                                                                                                           |
+| Workflow code throws outside any step             | Treated as a failure of the next step                                                                                                                                           |
+| `stop()`                                          | No new work; running runs finish (up to `drainTimeoutMs`, 30 s by default), then the stream closes                                                                              |
+
+## Retries
+
+```ts
+import { NonRetryableError } from "@spool/sdk";
+
+const answer = await ctx.step("call-model", () => llm.complete(prompt), { maxAttempts: 5 });
+
+await ctx.step("validate", () => {
+  if (plan.queries.length === 0) throw new NonRetryableError("the plan has no queries");
+});
+```
+
+The engine keeps every failed attempt with its error's class and message (never the stack). A step that succeeds starts the count over for the next one.
 
 ## Options
 

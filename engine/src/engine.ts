@@ -36,7 +36,13 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
       logger,
     });
     // Every replica reaps; SKIP LOCKED keeps them from releasing a task twice.
-    const reaper = startReaper({ sql, intervalMs: config.reaperIntervalMs, metrics, logger });
+    const reaper = startReaper({
+      sql,
+      intervalMs: config.reaperIntervalMs,
+      maxLeaseExpiries: config.maxLeaseExpiries,
+      metrics,
+      logger,
+    });
     try {
       const server = await startServer({
         ...config,

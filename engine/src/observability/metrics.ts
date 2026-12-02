@@ -10,6 +10,10 @@ export interface EngineMetrics {
   readonly fencedCompletions: Counter;
   /** Leases the reaper released: crashed or stuck workers. */
   readonly leaseExpired: Counter;
+  /** Step attempts that threw and were reported. */
+  readonly stepFailures: Counter;
+  /** Runs moved to failed, by why: non_retryable, attempts_exhausted or lease_expired. */
+  readonly runsFailed: Counter<"reason">;
 }
 
 export function createMetrics(): EngineMetrics {
@@ -24,6 +28,17 @@ export function createMetrics(): EngineMetrics {
     leaseExpired: new Counter({
       name: "spool_lease_expired_total",
       help: "Task leases that expired and were returned to the queue by the reaper",
+      registers: [registry],
+    }),
+    stepFailures: new Counter({
+      name: "spool_step_failures_total",
+      help: "Step attempts that threw and were reported by a worker",
+      registers: [registry],
+    }),
+    runsFailed: new Counter({
+      name: "spool_runs_failed_total",
+      help: "Runs moved to failed (the dead-letter state), by reason",
+      labelNames: ["reason"],
       registers: [registry],
     }),
   };

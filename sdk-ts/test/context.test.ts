@@ -1,14 +1,40 @@
 import { describe, expect, it, vi } from "vitest";
-import { RunContext, type RecordedStep, type StepResult } from "../src/context.js";
-import { LeaseLostError, StepMismatchError } from "../src/errors.js";
+import {
+  describe as describeError,
+  RunContext,
+  type RecordedStep,
+  type StepFailure,
+  type StepResult,
+} from "../src/context.js";
+import {
+  LeaseLostError,
+  NonRetryableError,
+  StepFailedError,
+  StepMismatchError,
+} from "../src/errors.js";
 
-function context(journal: RecordedStep[], signal = new AbortController().signal) {
+function context(journal: RecordedStep[], controller = new AbortController()) {
   const recorded: StepResult[] = [];
-  const ctx = new RunContext("run-1", "w", 1, signal, journal, (step) => {
-    recorded.push(step);
-    return Promise.resolve();
+  const failures: StepFailure[] = [];
+  const ctx = new RunContext({
+    runId: "run-1",
+    workflow: "w",
+    attempt: 1,
+    signal: controller.signal,
+    journal,
+    record: (step) => {
+      recorded.push(step);
+      return Promise.resolve();
+    },
+    recordFailure: (failure) => {
+      failures.push(failure);
+      return Promise.resolve();
+    },
+    stop: (reason) => {
+      controller.abort(reason);
+    },
   });
-  return { ctx, recorded };
+  return { ctx, recorded, failures, controller };
 }
 
 describe("ctx.step", () => {
@@ -59,7 +85,7 @@ describe("ctx.step", () => {
 
   it("stops before the next step once the lease is lost, even a recorded one", async () => {
     const controller = new AbortController();
-    const { ctx, recorded } = context([{ seq: 0, name: "a", output: 1 }], controller.signal);
+    const { ctx, recorded } = context([{ seq: 0, name: "a", output: 1 }], controller);
     controller.abort(new LeaseLostError());
     const step = vi.fn(() => 1);
 
@@ -71,7 +97,7 @@ describe("ctx.step", () => {
 
   it("does not report a step whose lease was lost while it ran", async () => {
     const controller = new AbortController();
-    const { ctx, recorded } = context([], controller.signal);
+    const { ctx, recorded } = context([], controller);
 
     const running = ctx.step("slow", () => {
       controller.abort(new LeaseLostError());
@@ -82,17 +108,110 @@ describe("ctx.step", () => {
     expect(recorded).toEqual([]);
   });
 
-  it("does not record a step whose function threw, and the next call retries the position", async () => {
-    const { ctx, recorded } = context([]);
+  it("records a step that threw as a failure, stops the run, and throws StepFailedError", async () => {
+    const { ctx, recorded, failures, controller } = context([{ seq: 0, name: "a", output: 1 }]);
+    await ctx.step("a", () => 1);
+    const cause = new Error("provider down");
+
+    const failed = ctx.step("flaky", () => {
+      throw cause;
+    });
+
+    await expect(failed).rejects.toThrow(StepFailedError);
+    await expect(failed).rejects.toMatchObject({ step: "flaky", retryable: true, cause });
+    expect(recorded).toEqual([]);
+    expect(failures).toEqual([
+      {
+        seq: 1,
+        name: "flaky",
+        error: { type: "Error", message: "provider down" },
+        retryable: true,
+        maxAttempts: 3,
+        durationMs: expect.any(Number) as number,
+      },
+    ]);
+    expect(controller.signal.reason).toBeInstanceOf(StepFailedError);
+    // The run can no longer make progress on this attempt.
+    await expect(ctx.step("next", () => 2)).rejects.toThrow(StepFailedError);
+  });
+
+  it("reports a NonRetryableError as not retryable, so the run fails at once", async () => {
+    class InvalidPlan extends NonRetryableError {
+      override name = "InvalidPlan";
+    }
+    const { ctx, failures } = context([]);
 
     await expect(
-      ctx.step("flaky", () => {
-        throw new Error("provider down");
+      ctx.step("plan", () => {
+        throw new InvalidPlan("no queries");
       }),
-    ).rejects.toThrow("provider down");
-    await ctx.step("flaky", () => "ok");
+    ).rejects.toMatchObject({ retryable: false });
 
-    expect(recorded.map((step) => [step.seq, step.name])).toEqual([[0, "flaky"]]);
+    expect(failures[0]).toMatchObject({
+      error: { type: "InvalidPlan", message: "no queries" },
+      retryable: false,
+    });
+  });
+
+  it("reports an output that cannot be stored as JSON as a failure that is not retryable", async () => {
+    const { ctx, failures } = context([]);
+
+    await expect(ctx.step("big", () => 10n)).rejects.toThrow(StepFailedError);
+
+    expect(failures[0]).toMatchObject({
+      error: {
+        type: "NonRetryableError",
+        message: 'the output of step "big" cannot be stored as JSON',
+      },
+      retryable: false,
+    });
+  });
+
+  it("passes the step's maxAttempts and refuses one out of range", async () => {
+    const { ctx, failures } = context([]);
+
+    await expect(
+      ctx.step("x", () => Promise.reject(new Error("e")), { maxAttempts: 7 }),
+    ).rejects.toThrow(StepFailedError);
+    expect(failures[0]?.maxAttempts).toBe(7);
+
+    const fresh = context([]);
+    for (const maxAttempts of [0, 101, 1.5]) {
+      await expect(fresh.ctx.step("x", () => 1, { maxAttempts })).rejects.toThrow(RangeError);
+    }
+    expect(fresh.failures).toEqual([]);
+  });
+
+  it("does not report a step that threw because the run was already stopping", async () => {
+    const controller = new AbortController();
+    const { ctx, failures } = context([], controller);
+
+    const failed = ctx.step("fetch", () => {
+      controller.abort(new LeaseLostError());
+      throw new Error("aborted fetch");
+    });
+
+    await expect(failed).rejects.toThrow(LeaseLostError);
+    expect(failures).toEqual([]);
+  });
+
+  it("propagates an error from recording the failure, such as a lost lease", async () => {
+    const run = new RunContext({
+      runId: "r",
+      workflow: "w",
+      attempt: 1,
+      signal: new AbortController().signal,
+      journal: [],
+      record: () => Promise.resolve(),
+      recordFailure: () => Promise.reject(new LeaseLostError()),
+      stop: () => undefined,
+    });
+
+    await expect(
+      run.step("x", () => {
+        throw new Error("e");
+      }),
+    ).rejects.toThrow(LeaseLostError);
   });
 
   it("rejects a step started while another is running, because positions would race", async () => {
@@ -121,16 +240,46 @@ describe("ctx.step", () => {
   it("does not advance when recording fails, so nothing is skipped", async () => {
     let fail = true;
     const recorded: number[] = [];
-    const ctx = new RunContext("r", "w", 1, new AbortController().signal, [], (step) => {
-      if (fail) return Promise.reject(new LeaseLostError());
-      recorded.push(step.seq);
-      return Promise.resolve();
+    const flaky = new RunContext({
+      runId: "r",
+      workflow: "w",
+      attempt: 1,
+      signal: new AbortController().signal,
+      journal: [],
+      record: (step) => {
+        if (fail) return Promise.reject(new LeaseLostError());
+        recorded.push(step.seq);
+        return Promise.resolve();
+      },
+      recordFailure: () => Promise.resolve(),
+      stop: () => undefined,
     });
 
-    await expect(ctx.step("a", () => 1)).rejects.toThrow(LeaseLostError);
+    await expect(flaky.step("a", () => 1)).rejects.toThrow(LeaseLostError);
     fail = false;
-    await ctx.step("a", () => 1);
+    await flaky.step("a", () => 1);
 
     expect(recorded).toEqual([0]);
+  });
+});
+
+describe("describe (what the engine keeps of an error)", () => {
+  it("keeps the class and message, never the stack", () => {
+    const error = new TypeError("bad input");
+    expect(describeError(error)).toEqual({ type: "TypeError", message: "bad input" });
+  });
+
+  it("makes any thrown value storable and bounded", () => {
+    expect(describeError("plain string")).toEqual({ type: "string", message: "plain string" });
+    expect(describeError(new Error(""))).toEqual({ type: "Error", message: "(no message)" });
+    expect(describeError(new Error("a\u0000b\ud800c"))).toEqual({
+      type: "Error",
+      message: "ab\ufffdc",
+    });
+    const long = describeError(new Error("x".repeat(10_000)));
+    expect(long.message).toHaveLength(4096);
+    // Cutting inside a surrogate pair must not leave half of it.
+    const cut = describeError(new Error(`${"x".repeat(4095)}😀`));
+    expect(cut.message.isWellFormed()).toBe(true);
   });
 });

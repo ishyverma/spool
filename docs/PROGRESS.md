@@ -22,16 +22,20 @@
 
 - M2 step 5: the kill -9 demo (`make demo`, `chaos/src/kill-demo/`, D65). It starts the built engine and an SDK worker as real processes, triggers a three-step run, kills the worker with `SIGKILL` halfway through the second step, starts a second worker and narrates what happens. Nine checks against the database and the workers' output: the first worker died after step 1 was recorded, the second took over as attempt 2, step 1 was replayed and not executed again, the interrupted step ran again, step 3 ran once, the run succeeded with the right output, the journal holds each step once, the engine logged no errors, and everything shut down cleanly. Runs in CI with a 1 s lease; recovery is asserted under 5 s. The demo fails when replay is removed from the SDK, when the engine stops shipping journals, or when the reaper never runs. M2 is complete.
 
+- M3 step 1: step failures and retries (F6, D66–D69). A new `StepFailure` message: a step that throws is recorded in `step_attempts` and, in the same transaction, either goes back to the queue after a full-jitter backoff (`SPOOL_RETRY_BASE_MS` 1 s doubling to `SPOOL_RETRY_CAP_MS` 10 min) or, when the error is a `NonRetryableError` or the step has used `maxAttempts` (default 3), the task is removed and the run moves to `failed` with the error (the dead-letter state). A recorded step starts the counts over. Errors thrown outside any step are charged to the next step, so they are bounded too. The lease-expiry cap (D9) is enforced: the reaper fails a run whose lease expired `SPOOL_MAX_LEASE_EXPIRIES` (5) times in a row without progress, in the same statement that removes its task. Counted in `spool_step_failures_total` and `spool_runs_failed_total{reason}`. Proven by: retry-delay property tests; 16 racing copies of one failure recording one; a step report and a failure racing for one step with exactly one winner; four reapers failing each exhausted run once; end to end with the SDK, a flaky step that succeeds on its third attempt without re-running the step before it, a step that uses its attempts, a `NonRetryableError`, and a bug outside any step; and against the built engine, a run whose workers keep dying ending in `failed`. Writing the cap check as `lease_expiries + 1 < cap` changed the release query's plan from an ordered index scan to a scan of every expired lease; it is written against the bare column (`docs/QUERY_PLANS.md`).
+
 ## Next
 
-- M3 step 1: step failures and retries (F6). A step whose function throws is reported as failed (a new `StepFailure` message recording the error in `step_attempts`); the engine schedules the task again after a full-jitter backoff (`run_after`, base 1 s, cap 10 min) unless the error is non-retryable or `maxAttempts` is used up, in which case the run moves to `failed`. The lease-expiry cap (D9) moves a run that keeps losing its worker to `failed` too. Proof: a flaky step succeeds on a later attempt with its earlier attempts recorded; a non-retryable error fails the run at once; exhausted retries and repeated crashes both end in `failed`; retry delays are spread (property test). Not yet: `ctx.idempotencyKey` and the ledger checker (M3 steps 2 and 3).
+- M3 step 2: `ctx.idempotencyKey` (F7). A stable key per step, `${runId}:${seq}`, the same on every attempt and replay, exposed to step code so external APIs (payments, email) can deduplicate a retried side effect. Proof: the key is identical across a retry, a reclaim after `kill -9` and a replay; distinct across steps and runs; and a fake external API that deduplicates by key sees one effect when a step runs twice (the kill -9 case). Not yet: the ledger service and correctness checker (M3 step 3).
 
 ## Not verified
 
 - Claiming has not been measured for throughput; plans were taken at 20,000 tasks only.
 - Recovery time is lease + reaper interval + the next claim; measured only in a test on a laptop (under 2 s with a 1 s lease), not benchmarked.
 - A completion whose reply was lost and is resent gets `LEASE_LOST` even though the first copy committed; the SDK logs it as possibly applied (D62). Completions are not idempotent on the engine side yet.
-- A workflow that throws is not reported: its lease expires and the run is tried again, forever, until step failures and the expiry cap arrive (M3).
+- A failed step's retry waits in Postgres (`run_after`); nothing shows a run's failures or next retry except the database, until a run query API and the dashboard (M8).
+- `maxAttempts` comes from the worker with each failure; a worker running older code can change a step's limit mid-run.
+- A failure report is not idempotent: a resend after a lost reply gets `LEASE_LOST`, which the SDK logs as possibly applied (D66).
 - Workflow code that ignores `ctx.signal` keeps running after its lease is lost; only its reports are stopped.
 - The SDK is not published: it depends on the private `@spool/proto` workspace package (M8).
 - Each stream polls for work on its own (every 250 ms when idle); with many idle workers that is one claim query per worker per interval. A shared claimer per engine and LISTEN/NOTIFY wake-ups come with throughput work (M6).
@@ -41,7 +45,6 @@
 - Any API key holder can complete any task by presenting its owner and attempt (D14 single key).
 - Postgres restarts are simulated by killing connections, not by restarting the server process.
 - `make bench` does not exist yet (D44).
-- The lease-expiry cap (D9) is designed but not enforced: nothing fails a task whose worker keeps crashing. A task whose worker keeps crashing is reclaimed forever. It arrives with retries (M3).
 
 ## Constraints
 

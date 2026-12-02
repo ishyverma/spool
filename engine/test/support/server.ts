@@ -17,6 +17,8 @@ export interface TestServerOptions {
   readonly leaseMs?: number;
   /** How often a worker stream with free slots polls for tasks; short by default in tests. */
   readonly pollIntervalMs?: number;
+  /** When a failed step runs again; short by default in tests. */
+  readonly retry?: { readonly baseMs: number; readonly capMs: number };
   /** Aborting it ends every worker stream, as engine shutdown does. */
   readonly stopping?: AbortSignal;
   /** Defaults to the test database's pool; chaos tests pass a pool whose connections get killed. */
@@ -39,6 +41,7 @@ export function startTestServer(
     metrics: options.metrics ?? createMetrics(),
     leaseMs: options.leaseMs ?? 30_000,
     pollIntervalMs: options.pollIntervalMs ?? 10,
+    retry: options.retry ?? { baseMs: 10, capMs: 100 },
     stopping: options.stopping ?? new AbortController().signal,
     apiKey: TEST_API_KEY,
     host: "127.0.0.1",

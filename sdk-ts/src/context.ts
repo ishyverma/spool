@@ -1,6 +1,14 @@
 import type { JsonValue } from "@bufbuild/protobuf";
-import { StepMismatchError } from "./errors.js";
+import { NonRetryableError, StepFailedError, StepMismatchError } from "./errors.js";
 import { toStoredJson } from "./json.js";
+
+/** How many times a step may run in all, unless it says otherwise. */
+export const DEFAULT_MAX_ATTEMPTS = 3;
+/** The engine's bound on maxAttempts. */
+export const MAX_ATTEMPTS = 100;
+/** The engine keeps at most this much of an error message. */
+const MAX_ERROR_MESSAGE = 4096;
+const MAX_ERROR_TYPE = 128;
 
 /** A step the engine has already recorded for this run. */
 export interface RecordedStep {
@@ -16,11 +24,22 @@ export interface StepResult {
   readonly durationMs: number;
 }
 
-/**
- * Records a step with the engine and resolves once it is acknowledged; rejects when it
- * never can be (lease lost, step mismatch, worker stopped).
- */
-export type StepRecorder = (step: StepResult) => Promise<void>;
+export interface StepFailure {
+  readonly seq: number;
+  readonly name: string;
+  readonly error: { readonly type: string; readonly message: string };
+  readonly retryable: boolean;
+  readonly maxAttempts: number;
+  readonly durationMs: number;
+}
+
+export interface StepOptions {
+  /**
+   * How many times the step may run in all before the run fails, from 1 to 100. Default 3.
+   * Retries wait a growing, randomised delay set by the engine.
+   */
+  readonly maxAttempts?: number;
+}
 
 /** What a workflow function receives. */
 export interface WorkflowContext {
@@ -29,8 +48,9 @@ export interface WorkflowContext {
   /** Which attempt at the run this is, from 1. A replay after a crash has a higher one. */
   readonly attempt: number;
   /**
-   * Aborts when this worker must stop working on the run: its lease was lost or the worker
-   * is shutting down. Pass it to fetches and other long operations so they stop early.
+   * Aborts when this worker must stop working on the run: its lease was lost, a step
+   * failed, or the worker is shutting down. Pass it to fetches and other long operations
+   * so they stop early.
    */
   readonly signal: AbortSignal;
   /**
@@ -39,9 +59,28 @@ export interface WorkflowContext {
    * a time, in the same order on every replay; their names identify them, so renaming or
    * reordering steps in a running workflow stops the run with a StepMismatchError.
    *
+   * If `fn` throws, the failure is recorded and the run stops on this worker: the engine
+   * runs it again later from this step, up to `maxAttempts` times, or fails the run at once
+   * if the error is a NonRetryableError.
+   *
    * The output is stored as JSON and returned in that form, on the first run as on replays.
    */
-  step<T>(name: string, fn: () => T | Promise<T>): Promise<T>;
+  step<T>(name: string, fn: () => T | Promise<T>, options?: StepOptions): Promise<T>;
+}
+
+export interface RunContextOptions {
+  readonly runId: string;
+  readonly workflow: string;
+  readonly attempt: number;
+  /** The run's signal; `stop` aborts it. */
+  readonly signal: AbortSignal;
+  readonly journal: readonly RecordedStep[];
+  /** Resolves once the engine acknowledged the step; rejects when it never can. */
+  readonly record: (step: StepResult) => Promise<void>;
+  /** Resolves once the engine recorded the failure and released the run. */
+  readonly recordFailure: (failure: StepFailure) => Promise<void>;
+  /** Stops the run on this worker. */
+  readonly stop: (reason: Error) => void;
 }
 
 /**
@@ -50,24 +89,32 @@ export interface WorkflowContext {
  * from it; the first step past its end really runs.
  */
 export class RunContext implements WorkflowContext {
-  readonly #journal: readonly RecordedStep[];
-  readonly #record: StepRecorder;
+  readonly runId: string;
+  readonly workflow: string;
+  readonly attempt: number;
+  readonly signal: AbortSignal;
+  readonly #options: RunContextOptions;
   #nextSeq = 0;
   #stepRunning = false;
 
-  constructor(
-    readonly runId: string,
-    readonly workflow: string,
-    readonly attempt: number,
-    readonly signal: AbortSignal,
-    journal: readonly RecordedStep[],
-    record: StepRecorder,
-  ) {
-    this.#journal = journal;
-    this.#record = record;
+  constructor(options: RunContextOptions) {
+    this.runId = options.runId;
+    this.workflow = options.workflow;
+    this.attempt = options.attempt;
+    this.signal = options.signal;
+    this.#options = options;
   }
 
-  async step<T>(name: string, fn: () => T | Promise<T>): Promise<T> {
+  /** The position the next step will take: where a failure outside a step is charged. */
+  get nextSeq(): number {
+    return this.#nextSeq;
+  }
+
+  async step<T>(name: string, fn: () => T | Promise<T>, options: StepOptions = {}): Promise<T> {
+    const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+    if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > MAX_ATTEMPTS) {
+      throw new RangeError(`maxAttempts must be an integer from 1 to ${String(MAX_ATTEMPTS)}`);
+    }
     if (this.#stepRunning) {
       // Concurrent steps would take positions in whatever order they were called and
       // report in whatever order they finished, so replays could not match them up.
@@ -80,7 +127,7 @@ export class RunContext implements WorkflowContext {
       // A run whose lease is gone stops before its next step, recorded or not.
       this.signal.throwIfAborted();
       const seq = this.#nextSeq;
-      const recorded = this.#journal[seq];
+      const recorded = this.#options.journal[seq];
       if (recorded !== undefined) {
         if (recorded.name !== name) throw StepMismatchError.at(seq, recorded.name, name);
         this.#nextSeq += 1;
@@ -89,11 +136,29 @@ export class RunContext implements WorkflowContext {
       }
 
       const started = performance.now();
-      const output = toStoredJson(await fn(), `the output of step "${name}"`);
+      let output: JsonValue;
+      try {
+        output = toStoredJson(await fn(), `the output of step "${name}"`);
+      } catch (error) {
+        // Stopped for another reason while fn ran: that reason wins, and nothing is reported.
+        this.signal.throwIfAborted();
+        const retryable = !(error instanceof NonRetryableError);
+        await this.#options.recordFailure({
+          seq,
+          name,
+          error: describe(error),
+          retryable,
+          maxAttempts,
+          durationMs: Math.round(performance.now() - started),
+        });
+        const stopped = new StepFailedError(name, retryable, { cause: error });
+        this.#options.stop(stopped);
+        throw stopped;
+      }
       const durationMs = Math.round(performance.now() - started);
       // The lease may have been lost while fn ran; the engine would reject the report.
       this.signal.throwIfAborted();
-      await this.#record({ seq, name, output, durationMs });
+      await this.#options.record({ seq, name, output, durationMs });
       this.#nextSeq += 1;
       // As above: the JSON form of what fn returned, which is what a replay returns.
       return output as T;
@@ -101,4 +166,22 @@ export class RunContext implements WorkflowContext {
       this.#stepRunning = false;
     }
   }
+}
+
+/**
+ * What the engine keeps of an error: its class and message, bounded and storable. Never the
+ * stack, which can carry paths and data.
+ */
+export function describe(error: unknown): { type: string; message: string } {
+  const type = error instanceof Error ? error.name : typeof error;
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    type: storable(type, MAX_ERROR_TYPE) || "Error",
+    message: storable(message, MAX_ERROR_MESSAGE) || "(no message)",
+  };
+}
+
+/** Postgres text cannot hold NUL or unpaired surrogates; the engine rejects both. */
+function storable(text: string, max: number): string {
+  return text.replaceAll("\0", "").toWellFormed().slice(0, max).toWellFormed();
 }
