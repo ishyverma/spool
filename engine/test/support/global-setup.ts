@@ -10,9 +10,10 @@ declare module "vitest" {
 }
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  // Process tests run the compiled engine; build it so they never test stale output.
-  execFileSync("pnpm", ["run", "build"], {
-    cwd: fileURLToPath(new URL("../..", import.meta.url)),
+  // Process tests and the kill -9 demo run compiled code (the engine, the SDK, the demo
+  // workers); build every package so they never test stale output.
+  execFileSync("pnpm", ["-r", "run", "build"], {
+    cwd: fileURLToPath(new URL("../../..", import.meta.url)),
     stdio: "inherit",
   });
   // Test files run in parallel against this one server, each with its own pools.

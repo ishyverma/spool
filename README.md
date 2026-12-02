@@ -47,6 +47,28 @@ new Worker({ url: "http://127.0.0.1:7070", apiKey, workflows: [research] }).star
 
 Each step runs once and is recorded; if the worker dies, another one replays the recorded steps from the journal and carries on from the first unrecorded one. Workers talk to the engine over one bidirectional stream (`WorkerService.Connect`, HTTP/2 Connect or gRPC; see [`proto/spool/v1/workers.proto`](proto/spool/v1/workers.proto)), so other languages can implement the protocol.
 
+## See it survive `kill -9`
+
+```sh
+make up
+make demo
+```
+
+The demo starts its own engine on a free port and a worker, triggers a three-step run, kills the worker with `SIGKILL` in the middle of the second step, and starts a second worker. It then checks the database and both workers' output, and exits non-zero if any check fails. Timings vary by machine:
+
+```text
+  0.9s  worker-a attempt 1: executing fetch-sources
+  2.4s  worker-a attempt 1: executing summarize
+  3.2s  demo      kill -9 worker-a in the middle of "summarize"; recorded so far: fetch-sources
+  5.1s  worker-b attempt 2: workflow starts from the top
+  5.1s  worker-b attempt 2: fetch-sources returned from the journal, not executed
+  5.1s  worker-b attempt 2: executing summarize
+  6.6s  worker-b attempt 2: executing write-report
+  8.2s  client    run succeeded with {"topic":"durable agents","summary":"2 sources on durable agents"}
+```
+
+The interrupted step runs again: execution is at least once, and effects that must happen once need an idempotency key (M3). The same demo runs in CI (`chaos/test/kill-demo.test.ts`).
+
 ## Configuration
 
 | Variable                    | Default     | Meaning                                                                                                 |
@@ -70,5 +92,6 @@ The engine applies database migrations on start and stops gracefully on `SIGTERM
 ```sh
 make lint typecheck test
 make chaos   # only the fault-injection tests
+make demo    # the kill -9 demo against `make up`'s database
 make down
 ```
