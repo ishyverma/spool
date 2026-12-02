@@ -4,7 +4,7 @@ export SPOOL_PG_PORT DATABASE_URL
 
 COMPOSE = docker compose -f deploy/compose.yaml
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos demo
 
 install:
 	pnpm install --frozen-lockfile
@@ -48,3 +48,9 @@ test:
 # The fault-injection tests alone: database connections killed mid-flight (docs/TESTING.md).
 chaos:
 	pnpm exec vitest run stress
+
+# The M2 demo: a run loses its worker to kill -9 mid-step and resumes on another worker.
+# Needs `make up`; starts its own engine on a free port.
+demo:
+	pnpm -r run build
+	pnpm --filter @spool/chaos demo

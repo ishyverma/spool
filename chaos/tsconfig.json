@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.base.json",
+  // The tests create databases through the engine's test support; its global setup
+  // declares the context those helpers inject.
+  "include": ["src", "test", "../engine/test/support/global-setup.ts"]
+}
