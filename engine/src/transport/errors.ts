@@ -10,6 +10,7 @@ const wireCodes: Readonly<Record<string, Code>> = {
   IDEMPOTENCY_CONFLICT: Code.AlreadyExists,
   LEASE_LOST: Code.FailedPrecondition,
   STEP_MISMATCH: Code.FailedPrecondition,
+  TOO_MANY_STREAMS: Code.ResourceExhausted,
 };
 
 /**

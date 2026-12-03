@@ -26,6 +26,8 @@ export interface TestServerOptions {
   readonly drainTimeoutMs?: number;
   readonly protocolDetectTimeoutMs?: number;
   readonly idleTimeoutMs?: number;
+  readonly maxConnections?: number;
+  readonly maxWorkerStreams?: number;
   /** Defaults to a free port; a fixed one lets a test restart the engine at the same address. */
   readonly port?: number;
 }
@@ -47,6 +49,8 @@ export function startTestServer(
     apiKey: TEST_API_KEY,
     host: "127.0.0.1",
     port: options.port ?? 0,
+    maxConnections: options.maxConnections ?? 10_000,
+    maxWorkerStreams: options.maxWorkerStreams ?? 1000,
     ...(options.drainTimeoutMs === undefined ? {} : { drainTimeoutMs: options.drainTimeoutMs }),
     ...(options.protocolDetectTimeoutMs === undefined
       ? {}

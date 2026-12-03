@@ -60,6 +60,8 @@ describe("database connection loss seen by API clients", () => {
         apiKey: TEST_API_KEY,
         host: "127.0.0.1",
         port: 0,
+        maxConnections: 10_000,
+        maxWorkerStreams: 1000,
       });
       const client = runClient(server.url);
       await Promise.all(

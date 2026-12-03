@@ -32,6 +32,8 @@
 
 - Fix: idle worker streams (D78). The engine closed any connection silent for 60 s, and the SDK heartbeated only while running something, so idle workers were dropped every minute and leases over 180 s dropped busy ones. Workers now heartbeat on every interval and the engine caps the interval at a third of the idle timeout. Proven by an SDK worker staying on one connection through four idle timeouts and then receiving work (fails with the old SDK), and by the advertised interval for a one-hour lease. Also added: a run sleeping and waking inside the real engine process, which fails if the engine does not run its waker.
 
+- Hardening after the M4 step 1 audit (D79, D80). Each engine caps TCP connections (`SPOOL_MAX_CONNECTIONS`, 10,000) and worker streams (`SPOOL_MAX_WORKER_STREAMS`, 1,000; past it `TOO_MANY_STREAMS`, retryable). The chaos worker-kill scenario now has half its runs sleep between steps, with the checker verifying each sleep in the journal. README gains a Security section: no TLS (use a proxy), one fully trusted key, the bounds, data at rest. Proven by: a third stream refused at a limit of two and a new one admitted after one closes; a third connection closed at once while two silent ones stay open (a first version of this test passed with the cap removed, because the 10 s detect timeout closed the socket; it now requires the close within 2 s with that timeout at 60 s); and the CI chaos run recording 60 sleeps with no violations.
+
 ## Next
 
 - M4 step 2: `ctx.waitForEvent(name, match, { timeout })` (F9). A wait is a step like a sleep: the worker sends a `WaitForEvent` message; one transaction records nothing yet, deletes the task, writes a `waits` row (kind `event`, event name, match, `wake_at` = timeout) and moves the run to `waiting`. A new `RunService.SendEvent` stores the event (`events`, D11) and, in the same transaction, finds matching waits for the tenant (`waits_event`), records each wait's step with the event payload as its output, deletes the wait and queues the run. The waker also ends expired event waits, recording a timeout. An event that arrives before its wait is matched when the wait is created. Proof: an event resumes the run with its payload; a non-matching event does not; a timeout resumes it with a timeout result; an early event is not lost; 16 concurrent copies of one event resume a run once; an event and its timeout racing resolve once. Not yet: event retention (M6) and `ctx.llm` (M4 step 3).
@@ -56,6 +58,7 @@
 - Sleeping runs are not counted in the queue depth behind 429s, so many runs waking at once can exceed `SPOOL_MAX_QUEUE_DEPTH` until they drain.
 - A sleep's duration is not checked on replay: changing it in code while a run sleeps does not change when that run wakes.
 - A woken run loses any task priority; none is set yet.
+- `sdk-ts/test/worker.test.ts` "keep a run that outlasts several leases with its first worker" failed once in three full-suite runs on 2026-12-03 (a 600 ms lease with 400 ms of slack lapsed while the chaos tests loaded the CPU); it passed 6 of 6 alone and in two more full runs. Not yet explained beyond CPU contention; watch it in CI.
 
 ## Constraints
 

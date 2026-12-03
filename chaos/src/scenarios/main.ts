@@ -34,6 +34,9 @@ if (scenario === "worker-kill") {
     runs: setting("CHAOS_RUNS", 30),
     steps: setting("CHAOS_STEPS", 4),
     stepMs: [setting("CHAOS_STEP_MIN_MS", 30), setting("CHAOS_STEP_MAX_MS", 120)],
+    ...(process.env.CHAOS_SLEEP_MS === undefined || process.env.CHAOS_SLEEP_MS === ""
+      ? {}
+      : { sleepMs: setting("CHAOS_SLEEP_MS", 0) }),
     killEveryMs: setting("CHAOS_KILL_EVERY_MS", 700),
     minKills: setting("CHAOS_MIN_KILLS", 0),
     leaseSeconds: setting("CHAOS_LEASE_SECONDS", 1),

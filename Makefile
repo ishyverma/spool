@@ -55,7 +55,7 @@ chaos:
 chaos-long:
 	pnpm -r run build
 	CHAOS_KILL_EVERY_MS=2000 CHAOS_MIN_KILLS=1000 CHAOS_RUNS=60 CHAOS_STEPS=6 \
-	CHAOS_STEP_MIN_MS=100 CHAOS_STEP_MAX_MS=1500 pnpm --filter @spool/chaos scenario worker-kill
+	CHAOS_STEP_MIN_MS=100 CHAOS_STEP_MAX_MS=1500 CHAOS_SLEEP_MS=500 pnpm --filter @spool/chaos scenario worker-kill
 	pnpm --filter @spool/chaos scenario zombie
 
 # The M2 demo: a run loses its worker to kill -9 mid-step and resumes on another worker.
