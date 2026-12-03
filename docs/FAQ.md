@@ -26,7 +26,7 @@ One transaction can record a result and change the queue, so state and queue nev
 
 ## Where does it break first?
 
-At commit latency, as expected, and measured ([benchmarks](BENCHMARKS.md)). On the baseline laptop setup Spool sustains 484 steps/s and falls behind at 1,000, with the engine at 38% of a core and Postgres at 53% of one of its 8 CPUs: no CPU is busy. At that load, turning off `synchronous_commit` (a diagnostic only) made it sustainable, while a 4× larger connection pool helped less: every step is its own transaction with its own WAL flush. The fix is batching (group commit of step reports, batched claims and heartbeats, M6), measured the same way before and after. Separately, enqueue-to-start latency has a 250 ms floor from polling until LISTEN/NOTIFY arrives.
+Measured at each stage ([benchmarks](BENCHMARKS.md)). The 0.1 baseline sustained 484 steps/s, bound by each worker stream answering one request at a time, which kept step transactions in progress to four. Answering concurrently raised it to 1,946, where per-step statements and commits through the connection pool became the limit; group commit (one transaction for up to 100 step reports) raised it to 7,914. There the single engine process is the limit (79% of its JavaScript thread, with Postgres at about one of 8 cores), which is the case for running several engines. Enqueue-to-start at light load has a 250 ms floor from polling until LISTEN/NOTIFY arrives.
 
 ## How does `SKIP LOCKED` behave under contention?
 

@@ -1,0 +1,37 @@
+{
+  "scenario": "throughput",
+  "date": "2026-12-03T10:59:41.840Z",
+  "commit": "f5c6a4038afa",
+  "dirty": false,
+  "hardware": {
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 8,
+    "os": "darwin 27.2.0 arm64",
+    "dockerCpus": 8
+  },
+  "node": "v24.22.2",
+  "postgres": {
+    "checkpoint_timeout": "300",
+    "fsync": "on",
+    "max_connections": "500",
+    "max_wal_size": "1024",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "settings": {
+    "durationMs": 10000,
+    "warmupMs": 2000,
+    "stepsPerRun": 10,
+    "stepMs": 0,
+    "workers": 4,
+    "concurrency": 64,
+    "repeats": 3,
+    "dbPoolSize": 10,
+    "drainTimeoutMs": 30000,
+    "p99LimitMs": 100
+  },
+  "notes": "M6 step 2 (group commit). Same setup as the baseline: laptop (D23), PostgreSQL 18 in Docker Desktop, default settings except max_connections=500. Ramp extended past 800 runs/s, which the default ramp ends at."
+}

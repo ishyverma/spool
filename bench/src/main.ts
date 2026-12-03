@@ -78,7 +78,7 @@ let points: readonly PointResult[];
 let headline: string;
 if (scenario === "throughput") {
   const result = await throughput(
-    list("BENCH_RATES", [10, 25, 50, 100, 150, 200, 300, 400, 600, 800]),
+    list("BENCH_RATES", [10, 25, 50, 100, 150, 200, 300, 400, 600, 800, 1000, 1200, 1500, 2000]),
     p99LimitMs,
     options,
   );

@@ -61,15 +61,15 @@ The worker prints `run sleeping`. Stop it with Ctrl+C during the sleep, run `mak
 
 Measured on a laptop (Apple M3, Postgres 18 in Docker Desktop) with `make bench`; method, raw data, every change's effect and what limits each number: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Measure                          | Now (`304dddd`)                                                                           | 0.1 baseline                            |
+| Measure                          | Now (`f5c6a40`)                                                                           | 0.1 baseline                            |
 | -------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------- |
-| Sustained throughput, one engine | **1,946 steps/s**                                                                         | 484 steps/s                             |
-| Enqueue-to-start at 50% load     | p50 45 ms, p99 102 ms                                                                     | p50 141 ms, p99 255 ms                  |
-| Step-to-step ack at 50% load     | p50 4.6 ms, p99 9.4 ms                                                                    | p50 12 ms, p99 37 ms                    |
-| What limits it                   | per-step statements and commits through a 10-connection pool                              | one request at a time per worker stream |
+| Sustained throughput, one engine | **7,914 steps/s**                                                                         | 484 steps/s                             |
+| Enqueue-to-start at 50% load     | p50 39 ms, p99 108 ms                                                                     | p50 141 ms, p99 255 ms                  |
+| Step-to-step ack at 50% load     | p50 6.1 ms, p99 11.9 ms                                                                   | p50 12 ms, p99 37 ms                    |
+| What limits it                   | the single engine process (79% of a core at the plateau)                                  | one request at a time per worker stream |
 | Chaos (CI, every push)           | `kill -9` of workers mid-run and paused zombie workers: 0 lost steps, 0 duplicate effects | same                                    |
 
-M6 continues with group commit, LISTEN/NOTIFY wake-ups (the 250 ms poll still sets enqueue-to-start at light load), batched heartbeats and several engines, each measured the same way against the PRD targets (2,000 steps/s, p99 under 50 ms).
+The PRD's throughput target (2,000 steps/s) is met. M6 continues with LISTEN/NOTIFY wake-ups (the 250 ms poll still sets enqueue-to-start at light load, against a p99 target under 50 ms), batched heartbeats and several engines, each measured the same way.
 
 ## Run from source
 
