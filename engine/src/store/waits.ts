@@ -80,7 +80,7 @@ export async function wakeDueWaits(sql: Queryable, limit: number): Promise<strin
       SET status = 'queued', updated_at = now()
       FROM due
       WHERE r.id = due.run_id AND r.status = ANY(${statusesThatCanBecome("queued")}::text[])
-      RETURNING r.id
+      RETURNING r.id, r.concurrency_key
     ),
     timed_out AS (
       INSERT INTO steps (run_id, seq, name, kind, status, output, attempts, started_at, finished_at)
@@ -89,8 +89,8 @@ export async function wakeDueWaits(sql: Queryable, limit: number): Promise<strin
       FROM due JOIN requeued ON requeued.id = due.run_id
       WHERE due.kind = 'event'
     )
-    INSERT INTO tasks (run_id, queue, tenant_id, workflow)
-    SELECT due.run_id, due.queue, due.tenant_id, due.workflow
+    INSERT INTO tasks (run_id, queue, tenant_id, workflow, concurrency_key)
+    SELECT due.run_id, due.queue, due.tenant_id, due.workflow, requeued.concurrency_key
     FROM due JOIN requeued ON requeued.id = due.run_id
     RETURNING run_id AS "runId"`;
   return rows.map((row) => row.runId);

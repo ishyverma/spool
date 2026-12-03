@@ -21,6 +21,11 @@ export interface SleepRunCommand {
 export interface SleepRunDeps {
   readonly sql: Sql;
   readonly metrics: EngineMetrics;
+  /**
+   * Told the run's queue after the commit when the lease this ended had a concurrency key,
+   * so a stream waiting on that key's limit hears that a slot came free (D103).
+   */
+  readonly slotFreed?: (queue: string) => void;
 }
 
 /**
@@ -34,7 +39,7 @@ export interface SleepRunDeps {
  */
 export async function sleepRun(deps: SleepRunDeps, command: SleepRunCommand): Promise<void> {
   try {
-    await withTransaction(deps.sql, async (tx) => {
+    const locked = await withTransaction(deps.sql, async (tx) => {
       const locked = await lockForNextStep(tx, command);
       const { runId } = locked;
       await insertStep(tx, {
@@ -51,7 +56,9 @@ export async function sleepRun(deps: SleepRunDeps, command: SleepRunCommand): Pr
       if (!(await markRunParked(tx, runId, "sleeping"))) {
         throw new Error(`run ${runId} has a task but cannot move to sleeping`);
       }
+      return locked;
     });
+    if (locked.concurrencyKey !== null) deps.slotFreed?.(locked.queue);
   } catch (error) {
     if (error instanceof LeaseLostError) deps.metrics.fencedCompletions.inc();
     throw error;

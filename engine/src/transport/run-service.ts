@@ -22,6 +22,7 @@ const triggerRunSchema = z.object({
   workflow: name,
   queue: name.default("default"),
   idempotencyKey: text(255).optional(),
+  concurrencyKey: name.optional(),
   input: payload,
 });
 
@@ -32,14 +33,15 @@ const sendEventSchema = z.object({
 });
 
 function parseTriggerRun(request: TriggerRunRequest): TriggerRunCommand {
-  const { idempotencyKey, ...rest } = parseOrThrow(triggerRunSchema, {
+  const { idempotencyKey, concurrencyKey, ...rest } = parseOrThrow(triggerRunSchema, {
     tenantId: request.tenantId,
     workflow: request.workflow,
     queue: request.queue,
     idempotencyKey: request.idempotencyKey,
+    concurrencyKey: request.concurrencyKey,
     input: valueAsJson(request.input, "input"),
   });
-  return { ...rest, idempotencyKey };
+  return { ...rest, idempotencyKey, concurrencyKey };
 }
 
 export interface RunServiceDeps {

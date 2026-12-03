@@ -12,6 +12,8 @@ export interface TriggerRunCommand {
   readonly queue: string;
   readonly input: JsonValue;
   readonly idempotencyKey: string | undefined;
+  /** Runs sharing a key run at most its concurrency limit at once (F10). */
+  readonly concurrencyKey?: string | undefined;
 }
 
 export interface TriggerRunResult {
@@ -22,7 +24,7 @@ export interface TriggerRunResult {
 
 /** Creates a run and its first task, or returns the run an idempotency key already holds. */
 export async function triggerRun(sql: Sql, command: TriggerRunCommand): Promise<TriggerRunResult> {
-  const { tenantId, workflow, queue, input, idempotencyKey } = command;
+  const { tenantId, workflow, queue, input, idempotencyKey, concurrencyKey } = command;
 
   return withTransaction(sql, async (tx) => {
     let reservedId: string | undefined;
@@ -46,8 +48,9 @@ export async function triggerRun(sql: Sql, command: TriggerRunCommand): Promise<
       workflow,
       input,
       idempotencyKey,
+      concurrencyKey,
     });
-    await insertTask(tx, { runId, queue, tenantId, workflow });
+    await insertTask(tx, { runId, queue, tenantId, workflow, concurrencyKey });
     return { runId, created: true };
   });
 }

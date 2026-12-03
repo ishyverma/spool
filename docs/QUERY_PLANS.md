@@ -17,6 +17,8 @@ Setup: the engine's migrations, then two queues: `one` with 20,000 tasks of one 
 
 Plan: the recursive CTE finds each next tenant with one Index Only Scan step on `tasks_fair` (`Index Cond: queue, tenant_id > previous`), about 3 buffers a tenant; `OFFSET 0` fences keep Postgres from inlining the probe, which otherwise ran it about five times per step (562 buffers instead of 158 for 51 tenants). Each tenant's tasks come from an Index Scan on `tasks_fair` with `run_after <= now()` in the index condition, under LockRows. The UPDATE finds the chosen rows on `tasks_pkey`; a small hash join puts the claimed rows back in turn order. No sequential scan in any shape.
 
+With concurrency limits (D103), on the same data plus a queue `keyed` of 20,000 tasks over 20 tenants and 20 keys limited to 10, every key already full: the first statement takes 0.4 to 0.9 ms for one task and 1.4 to 1.6 ms for 64 on `one` and `mixed`, as before within noise; on `keyed` it reads 298 buffers in 1.2 ms, counts each key's leases with an Index Only Scan on `tasks_running_keys`, passes the full keys over and takes no lock. The only new sequential scan is on `concurrency_slots` (20 rows, one buffer).
+
 The earlier finding still holds: an `UPDATE ... FROM` a CTE of picked rows made the planner seq-scan the table (5.2 ms against 0.69 ms for a batch of 100 over 20,000 tasks), so the UPDATE takes its ids with `id = ANY(ARRAY(...))`.
 
 ## Lease reaper (`releaseExpiredLeases`, batch of 100)

@@ -66,10 +66,11 @@
 
 - M7 step 1, second half: fair admission and the fairness benchmark. Once the queue is full, admission sheds only the tenants holding an equal share of it (D102). The `fairness` scenario (`make bench SCENARIO=fairness`) queues a noisy tenant's 100k-run backlog while 50 small tenants trigger one run a second: their runs started at p50 68 ms and p99 494 ms, against 55 s and 67 s with claims in queue order; with the queue held full, none were shed, against 962 of 3,000 with the old admission rule (docs/BENCHMARKS.md, Fairness).
 
+- M7 step 2: concurrency limits (F10, D103). TriggerRun takes a `concurrencyKey`; `LimitsService` sets and removes a key's maximum running runs. The claim never leases past a limit: running runs are counted from leased tasks under a lock on the key's limit, so nothing can drift, and a full key is passed over without locks. A lease ending on a keyed run wakes the queue. Proven by 32 concurrent claimers watched throughout (fails without the lock, and with a stale count) and through the API (one run at a time under a limit of 1, the next delivered on the freed slot; fails without the wake-up).
+
 ## Next
 
-- M7 step 2: concurrency limits (F10). A run may carry a concurrency key; an operator sets a key's maximum running runs; the claim never leases past it, counted from leased tasks so nothing can drift, and a lease ending on a keyed run wakes the queue.
-- M7 step 3: token-bucket rate limits (F11) for model calls.
+- M7 step 3: token-bucket rate limits (F11). `ctx.llm` names a rate key; before the model call the worker takes a token from the key's bucket in Postgres (refilled lazily on the database clock); without one, the run parks until a token is due instead of holding its slot.
 
 ## Not verified
 
