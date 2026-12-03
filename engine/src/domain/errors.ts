@@ -66,6 +66,20 @@ export class OverloadedError extends SpoolError {
   }
 }
 
+/**
+ * The engine already serves as many worker streams as it allows; the worker should
+ * reconnect after a backoff, here or through another engine.
+ */
+export class TooManyStreamsError extends SpoolError {
+  override readonly name = "TooManyStreamsError";
+  override readonly code = "TOO_MANY_STREAMS";
+  override readonly retryable = true;
+
+  constructor(limit: number) {
+    super(`this engine serves at most ${String(limit)} worker streams; reconnect later`);
+  }
+}
+
 /** The database could not be reached or dropped the connection; retrying may succeed. */
 export class DatabaseUnavailableError extends SpoolError {
   override readonly name = "DatabaseUnavailableError";

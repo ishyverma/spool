@@ -46,6 +46,10 @@ export interface ServerOptions {
   readonly protocolDetectTimeoutMs?: number;
   /** How long an open connection may go without traffic before it is closed. Default 60 s. */
   readonly idleTimeoutMs?: number;
+  /** TCP connections at once; more are closed on arrival, before any byte is read. */
+  readonly maxConnections: number;
+  /** Worker streams at once; more are refused with TOO_MANY_STREAMS. */
+  readonly maxWorkerStreams: number;
 }
 
 export interface RunningServer {
@@ -82,6 +86,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         retry: options.retry,
         stopping: options.stopping,
         idleTimeoutMs,
+        maxWorkerStreams: options.maxWorkerStreams,
       });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.
@@ -107,6 +112,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     socket.once("close", () => sockets.delete(socket));
     route(socket, detectTimeoutMs, http1, http2Server);
   });
+  // Unauthenticated clients can hold a connection until the detect or idle timeout; the
+  // cap keeps them from exhausting file descriptors and memory.
+  front.maxConnections = options.maxConnections;
 
   await new Promise<void>((resolve, reject) => {
     front.once("error", reject);

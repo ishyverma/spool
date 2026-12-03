@@ -39,6 +39,10 @@ const environment = z.object({
   SPOOL_RETRY_CAP_MS: integer(1, 86_400_000, 600_000),
   /** A run whose lease expires this many times in a row without progress fails (D9). */
   SPOOL_MAX_LEASE_EXPIRIES: integer(1, 100, 5),
+  /** TCP connections one engine holds at once; the rest are closed on arrival. */
+  SPOOL_MAX_CONNECTIONS: integer(1, 1_000_000, 10_000),
+  /** Worker streams one engine serves at once; each may poll the database. */
+  SPOOL_MAX_WORKER_STREAMS: integer(1, 100_000, 1000),
   SPOOL_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).prefault("info"),
 });
 
@@ -56,6 +60,8 @@ export interface Config {
   readonly pollIntervalMs: number;
   readonly retry: RetryPolicy;
   readonly maxLeaseExpiries: number;
+  readonly maxConnections: number;
+  readonly maxWorkerStreams: number;
   readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
 }
 
@@ -103,6 +109,8 @@ export function loadConfig(env: Environment): Config {
     pollIntervalMs: values.SPOOL_POLL_INTERVAL_MS,
     retry: { baseMs: values.SPOOL_RETRY_BASE_MS, capMs: values.SPOOL_RETRY_CAP_MS },
     maxLeaseExpiries: values.SPOOL_MAX_LEASE_EXPIRIES,
+    maxConnections: values.SPOOL_MAX_CONNECTIONS,
+    maxWorkerStreams: values.SPOOL_MAX_WORKER_STREAMS,
     logLevel: values.SPOOL_LOG_LEVEL,
   };
 }

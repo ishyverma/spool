@@ -5,7 +5,7 @@ import { startLedger, type Ledger } from "../harness/ledger.js";
 import type { JsonProcess } from "../harness/processes.js";
 import { checkRuns, type CheckReport } from "./checker.js";
 import { loadRuns, spawnWorker, terminalCount, type WorkerSettings } from "./common.js";
-import { LEDGERED_WORKFLOW } from "./ledgered.js";
+import { LEDGERED_WORKFLOW, SLEEP_STEP_NAME } from "./ledgered.js";
 
 export interface WorkerKillOptions {
   readonly databaseUrl: string;
@@ -16,6 +16,8 @@ export interface WorkerKillOptions {
   readonly runs?: number;
   readonly steps?: number;
   readonly stepMs?: readonly [number, number];
+  /** Every second run sleeps this long between steps; none sleep when unset. */
+  readonly sleepMs?: number;
   readonly killEveryMs?: number;
   /** Keep triggering batches of runs until at least this many kills (the long version). */
   readonly minKills?: number;
@@ -31,6 +33,8 @@ export interface WorkerKillResult {
   readonly duplicateCalls: number;
   /** Steps a worker got from the journal instead of running: replays after a kill. */
   readonly replayedSteps: number;
+  /** Sleeps recorded: runs parked and woken while workers were being killed. */
+  readonly sleeps: number;
   readonly engineErrors: number;
   readonly cleanExits: boolean;
 }
@@ -65,6 +69,7 @@ export async function runWorkerKill(options: WorkerKillOptions): Promise<WorkerK
       SPOOL_LEASE_SECONDS: String(leaseSeconds),
       SPOOL_REAPER_INTERVAL_MS: "100",
       SPOOL_POLL_INTERVAL_MS: "50",
+      SPOOL_WAKER_INTERVAL_MS: "50",
       // Kills are random, so one run can lose several workers in a row; the scenario is
       // about recovery, not the expiry cap (tested on its own).
       SPOOL_MAX_LEASE_EXPIRIES: "100",
@@ -90,7 +95,13 @@ export async function runWorkerKill(options: WorkerKillOptions): Promise<WorkerK
       const first = runIds.length;
       const ids = await Promise.all(
         Array.from({ length: batch }, (_, i) =>
-          triggerRun(engine, LEDGERED_WORKFLOW, { n: (first + i) * 100, steps }),
+          triggerRun(engine, LEDGERED_WORKFLOW, {
+            n: (first + i) * 100,
+            steps,
+            ...(options.sleepMs !== undefined && (first + i) % 2 === 0
+              ? { sleepMs: options.sleepMs }
+              : {}),
+          }),
         ),
       );
       runIds.push(...ids);
@@ -127,6 +138,7 @@ export async function runWorkerKill(options: WorkerKillOptions): Promise<WorkerK
       kills,
       duplicateCalls: ledger.calls.filter((c) => !c.applied).length,
       replayedSteps,
+      sleeps: journal.filter((step) => step.name === SLEEP_STEP_NAME).length,
       engineErrors: engineErrors(engine).length,
       cleanExits: exits.every((code) => code === 0),
     };

@@ -8,16 +8,19 @@ import {
 import { expectedRun } from "../src/scenarios/ledgered.js";
 
 /** A correct run of `steps` steps with input n, as the database and ledger would show it. */
-function correctRun(id: string, n: number, steps: number) {
-  const expected = expectedRun({ n, steps });
-  const run: RunRecord = { id, status: "succeeded", input: { n, steps }, output: expected.output };
-  const journal: StepRecord[] = expected.steps.map((s, seq) => ({
+function correctRun(id: string, n: number, steps: number, sleepMs?: number) {
+  const input = { n, steps, ...(sleepMs === undefined ? {} : { sleepMs }) };
+  const expected = expectedRun(input);
+  const run: RunRecord = { id, status: "succeeded", input, output: expected.output };
+  const journal: StepRecord[] = expected.steps.map((s) => ({
     runId: id,
-    seq,
+    seq: s.seq,
     name: s.name,
     output: s.output,
   }));
-  const effects = expected.steps.map((s, seq) => [`${id}:${String(seq)}`, s.effect] as const);
+  const effects = expected.steps.flatMap((s) =>
+    s.effect === undefined ? [] : [[`${id}:${String(s.seq)}`, s.effect] as const],
+  );
   return { run, journal, effects };
 }
 
@@ -34,6 +37,28 @@ describe("checkRuns", () => {
     const report = checkRuns(world(correctRun("a", 0, 3), correctRun("b", 10, 1)));
 
     expect(report).toEqual({ runs: 2, effects: 4, violations: [] });
+  });
+
+  it("passes a run that slept between its steps, whose effects sit at the steps' positions", () => {
+    const run = correctRun("a", 0, 3, 50);
+
+    expect(run.journal.map((s) => s.name)).toEqual([
+      "step-0",
+      "(sleep)",
+      "step-1",
+      "(sleep)",
+      "step-2",
+    ]);
+    expect(checkRuns(world(run))).toEqual({ runs: 1, effects: 3, violations: [] });
+  });
+
+  it("reports a sleeping run whose sleep is missing from the journal", () => {
+    const run = correctRun("a", 0, 2, 50);
+
+    const report = checkRuns({ ...world(run), steps: run.journal.filter((s) => s.seq !== 1) });
+
+    expect(report.violations).toHaveLength(1);
+    expect(report.violations[0]).toMatch(/^run a: journal/);
   });
 
   it("reports a run that did not succeed", () => {

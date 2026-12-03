@@ -65,15 +65,16 @@ export function checkRuns(input: CheckInput): CheckReport {
 
     const journal = (journals.get(run.id) ?? []).toSorted((a, b) => a.seq - b.seq);
     const recorded = journal.map((s) => ({ seq: s.seq, name: s.name, output: s.output }));
-    const wanted = expected.steps.map((s, seq) => ({ seq, name: s.name, output: s.output }));
+    const wanted = expected.steps.map((s) => ({ seq: s.seq, name: s.name, output: s.output }));
     if (run.status === "succeeded" && !isDeepStrictEqual(recorded, wanted)) {
       violations.push(
         `run ${run.id}: journal ${JSON.stringify(recorded)}, expected ${JSON.stringify(wanted)}`,
       );
     }
 
-    for (const [seq, step] of expected.steps.entries()) {
-      const key = `${run.id}:${String(seq)}`;
+    for (const step of expected.steps) {
+      if (step.effect === undefined) continue;
+      const key = `${run.id}:${String(step.seq)}`;
       expectedKeys.add(key);
       if (!input.effects.has(key)) {
         if (run.status === "succeeded")

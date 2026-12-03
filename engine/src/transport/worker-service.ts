@@ -9,7 +9,12 @@ import {
 import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import { z } from "zod";
-import { InvalidArgumentError, LeaseLostError, StepMismatchError } from "../domain/errors.js";
+import {
+  InvalidArgumentError,
+  LeaseLostError,
+  StepMismatchError,
+  TooManyStreamsError,
+} from "../domain/errors.js";
 import type { EngineMetrics } from "../observability/metrics.js";
 import type { TaskAssignment } from "../services/claim-tasks.js";
 import { WorkerSession, type LeaseRef } from "../services/worker-session.js";
@@ -87,6 +92,8 @@ export interface WorkerServiceDeps {
   readonly stopping: AbortSignal;
   /** The server closes a connection silent for this long; heartbeats must come more often. */
   readonly idleTimeoutMs: number;
+  /** Streams this engine serves at once; each one may poll the database. */
+  readonly maxWorkerStreams: number;
 }
 
 function taskMessage(task: TaskAssignment): Response {
@@ -115,8 +122,20 @@ function leaseMessage(lease: LeaseRef) {
 }
 
 export function registerWorkerService(router: ConnectRouter, deps: WorkerServiceDeps): void {
+  // Bounds the database polling and memory one engine takes on for workers, whoever holds
+  // the API key. Counted per engine process, which is the unit that runs out.
+  let openStreams = 0;
   router.service(WorkerService, {
     async *connect(requests, context) {
+      if (openStreams >= deps.maxWorkerStreams) {
+        deps.logger.warn({ limit: deps.maxWorkerStreams }, "worker stream refused: at the limit");
+        throw toConnectError(
+          new TooManyStreamsError(deps.maxWorkerStreams),
+          deps.logger,
+          "Connect",
+        );
+      }
+      openStreams += 1;
       try {
         yield* serve(deps, requests, context);
       } catch (error) {
@@ -125,6 +144,8 @@ export function registerWorkerService(router: ConnectRouter, deps: WorkerService
         // dying worker is routine, not an engine fault to log as an error.
         if (context.signal.aborted) return;
         throw toConnectError(error, deps.logger, "Connect");
+      } finally {
+        openStreams -= 1;
       }
     },
   });

@@ -30,6 +30,8 @@ describe("loadConfig", () => {
       pollIntervalMs: 250,
       retry: { baseMs: 1000, capMs: 600_000 },
       maxLeaseExpiries: 5,
+      maxConnections: 10_000,
+      maxWorkerStreams: 1000,
       logLevel: "info",
     });
   });
@@ -49,6 +51,8 @@ describe("loadConfig", () => {
       SPOOL_RETRY_BASE_MS: "200",
       SPOOL_RETRY_CAP_MS: "60000",
       SPOOL_MAX_LEASE_EXPIRIES: "2",
+      SPOOL_MAX_CONNECTIONS: "50",
+      SPOOL_MAX_WORKER_STREAMS: "20",
       SPOOL_LOG_LEVEL: "debug",
     });
 
@@ -64,6 +68,8 @@ describe("loadConfig", () => {
       pollIntervalMs: 50,
       retry: { baseMs: 200, capMs: 60_000 },
       maxLeaseExpiries: 2,
+      maxConnections: 50,
+      maxWorkerStreams: 20,
       logLevel: "debug",
     });
   });
@@ -102,6 +108,9 @@ describe("loadConfig", () => {
     ["SPOOL_RETRY_CAP_MS", { SPOOL_RETRY_BASE_MS: "5000", SPOOL_RETRY_CAP_MS: "1000" }],
     ["SPOOL_MAX_LEASE_EXPIRIES", { SPOOL_MAX_LEASE_EXPIRIES: "0" }],
     ["SPOOL_MAX_LEASE_EXPIRIES", { SPOOL_MAX_LEASE_EXPIRIES: "101" }],
+    ["SPOOL_MAX_CONNECTIONS", { SPOOL_MAX_CONNECTIONS: "0" }],
+    ["SPOOL_MAX_WORKER_STREAMS", { SPOOL_MAX_WORKER_STREAMS: "0" }],
+    ["SPOOL_MAX_WORKER_STREAMS", { SPOOL_MAX_WORKER_STREAMS: "100001" }],
   ])("refuses to start on a bad %s", (variable, overrides) => {
     const error = loadFailure({ ...valid, ...overrides });
 

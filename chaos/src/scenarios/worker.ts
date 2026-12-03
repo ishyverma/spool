@@ -1,7 +1,7 @@
 import { Worker, workflow, type Logger, type WorkflowContext } from "@spool/sdk";
 import type { WorkerEvent } from "../harness/events.js";
 import { recordEffect } from "../harness/ledger.js";
-import { LEDGERED_WORKFLOW, stepName, type LedgeredInput } from "./ledgered.js";
+import { LEDGERED_WORKFLOW, sleepsAfter, stepName, type LedgeredInput } from "./ledgered.js";
 
 /**
  * A chaos worker process: runs the ledgered workload, prints WorkerEvents on stdout, and on
@@ -51,6 +51,8 @@ const ledgered = workflow(LEDGERED_WORKFLOW, async (ctx, input: LedgeredInput) =
       return before + 1;
     });
     if (!ran.executed) emit({ event: "replayed", worker: name, runId, attempt, step });
+    // Stops the run on this worker the first time; replays pass straight through.
+    if (input.sleepMs !== undefined && sleepsAfter(input, i)) await ctx.sleep(input.sleepMs);
   }
   return { total };
 });
