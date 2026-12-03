@@ -4,7 +4,7 @@ export SPOOL_PG_PORT DATABASE_URL
 
 COMPOSE = docker compose -f deploy/compose.yaml
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent
 
 install:
 	pnpm install --frozen-lockfile
@@ -63,3 +63,9 @@ chaos-long:
 demo:
 	pnpm -r run build
 	pnpm --filter @spool/chaos demo
+
+# The example research agent (examples/agent) as a worker for `make dev`'s engine.
+# AGENT_MODEL=claude uses Claude; the default is a free scripted model.
+agent:
+	pnpm -r run build
+	SPOOL_URL=$${SPOOL_URL:-http://127.0.0.1:7070} pnpm --filter @spool/example-agent start

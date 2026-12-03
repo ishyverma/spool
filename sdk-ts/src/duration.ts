@@ -37,3 +37,14 @@ export function toMilliseconds(duration: Duration): number {
   }
   return ms;
 }
+
+/**
+ * A duration from text, such as an environment variable: whole milliseconds ("1500") or a
+ * number with a unit ("30s", "24h"). Throws a RangeError on anything else.
+ */
+export function parseDuration(text: string): number {
+  if (/^\d+$/.test(text)) return toMilliseconds(Number(text));
+  // toMilliseconds checks the text against the unit pattern at runtime, which is what the
+  // Duration template type describes; this only lets an unchecked string reach that check.
+  return toMilliseconds(text as Duration);
+}
