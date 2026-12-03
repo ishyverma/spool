@@ -1,0 +1,37 @@
+{
+  "scenario": "throughput",
+  "date": "2026-12-03T08:05:11.431Z",
+  "commit": "96ab1969d8a3",
+  "dirty": true,
+  "hardware": {
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 8,
+    "os": "darwin 27.2.0 arm64",
+    "dockerCpus": 8
+  },
+  "node": "v24.22.2",
+  "postgres": {
+    "checkpoint_timeout": "300",
+    "fsync": "on",
+    "max_connections": "500",
+    "max_wal_size": "1024",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "16384",
+    "synchronous_commit": "off",
+    "wal_level": "replica"
+  },
+  "settings": {
+    "durationMs": 10000,
+    "warmupMs": 2000,
+    "stepsPerRun": 10,
+    "stepMs": 0,
+    "workers": 4,
+    "concurrency": 64,
+    "repeats": 3,
+    "dbPoolSize": 10,
+    "drainTimeoutMs": 30000,
+    "p99LimitMs": 100
+  },
+  "notes": "Diagnostic only, not a supported setting: synchronous_commit=off (commits do not wait for WAL flush) at the first rate the baseline could not sustain, pool 10."
+}

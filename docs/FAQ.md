@@ -26,7 +26,7 @@ One transaction can record a result and change the queue, so state and queue nev
 
 ## Where does it break first?
 
-Not measured yet. The expected first limit on one node is commit rate (WAL flush per transaction), which is why batching is the first planned optimisation. The answer will come from the benchmark suite, with the metric that shows it.
+At commit latency, as expected, and measured ([benchmarks](BENCHMARKS.md)). On the baseline laptop setup Spool sustains 484 steps/s and falls behind at 1,000, with the engine at 38% of a core and Postgres at 53% of one of its 8 CPUs: no CPU is busy. At that load, turning off `synchronous_commit` (a diagnostic only) made it sustainable, while a 4× larger connection pool helped less: every step is its own transaction with its own WAL flush. The fix is batching (group commit of step reports, batched claims and heartbeats, M6), measured the same way before and after. Separately, enqueue-to-start latency has a 250 ms floor from polling until LISTEN/NOTIFY arrives.
 
 ## How does `SKIP LOCKED` behave under contention?
 

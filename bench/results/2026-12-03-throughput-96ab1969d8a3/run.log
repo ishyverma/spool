@@ -1,0 +1,15 @@
+08:00:59  10 runs/s (#1): 101 steps/s, p99 start 689.9 ms, p99 step ack 70.3 ms, engine CPU 19%
+08:01:12  10 runs/s (#2): 100 steps/s, p99 start 261.3 ms, p99 step ack 25.3 ms, engine CPU 21%
+08:01:25  10 runs/s (#3): 99 steps/s, p99 start 267.2 ms, p99 step ack 39.0 ms, engine CPU 18%
+08:01:37  25 runs/s (#1): 247 steps/s, p99 start 212.4 ms, p99 step ack 100.6 ms, engine CPU 27%
+08:01:50  25 runs/s (#2): 249 steps/s, p99 start 586.7 ms, p99 step ack 100.9 ms, engine CPU 27%
+08:02:02  25 runs/s (#3): 245 steps/s, p99 start 287.3 ms, p99 step ack 68.5 ms, engine CPU 28%
+08:02:15  50 runs/s (#1): 466 steps/s, p99 start 327.8 ms, p99 step ack 186.0 ms, engine CPU 25%
+08:02:28  50 runs/s (#2): 484 steps/s, p99 start 437.7 ms, p99 step ack 371.8 ms, engine CPU 34%
+08:02:41  50 runs/s (#3): 490 steps/s, p99 start 343.4 ms, p99 step ack 188.0 ms, engine CPU 33%
+08:02:54  100 runs/s (#1): 813 steps/s, p99 start 1601.8 ms, p99 step ack 382.4 ms, engine CPU 38%
+08:03:08  100 runs/s (#2): 748 steps/s, p99 start 3060.6 ms, p99 step ack 2009.1 ms, engine CPU 34%
+08:03:21  100 runs/s (#3): 928 steps/s, p99 start 522.7 ms, p99 step ack 265.2 ms, engine CPU 35%
+08:03:21  over capacity at 100 runs/s: backlog took 2334 ms to clear after the load stopped (allowed 1000 ms)
+08:03:22  484 steps/s sustained (p99 enqueue-to-start 437.7 ms); no load met p99 under 100 ms; next rate over capacity: backlog took 2334 ms to clear after the load stopped (allowed 1000 ms)
+08:03:22  results in results/2026-12-03-throughput-96ab1969d8a3
