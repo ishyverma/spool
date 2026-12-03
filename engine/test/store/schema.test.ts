@@ -153,8 +153,8 @@ describe("step journal", () => {
 describe("waits", () => {
   it("accepts a sleep with only a wake time", async () => {
     await expect(
-      db.sql`INSERT INTO waits (run_id, seq, tenant_id, kind, wake_at)
-             VALUES (${runId(30)}, 0, 't', 'sleep', now())`,
+      db.sql`INSERT INTO waits (run_id, seq, tenant_id, queue, workflow, kind, wake_at)
+             VALUES (${runId(30)}, 0, 't', 'default', 'w', 'sleep', now())`,
     ).resolves.toBeDefined();
   });
 
@@ -163,8 +163,9 @@ describe("waits", () => {
     ["a sleep that names an event", "sleep", "approval"],
   ])("rejects %s", async (_case, kind, eventName) => {
     await rejectsWith(
-      db.sql`INSERT INTO waits (run_id, seq, tenant_id, kind, wake_at, event_name, match)
-             VALUES (${runId(31)}, 0, 't', ${kind}, now(), ${eventName},
+      db.sql`INSERT INTO waits (run_id, seq, tenant_id, queue, workflow, kind, wake_at,
+                                event_name, match)
+             VALUES (${runId(31)}, 0, 't', 'default', 'w', ${kind}, now(), ${eventName},
                      ${eventName === null ? null : db.sql.json({})})`,
       CHECK_VIOLATION,
       "waits_event_check",

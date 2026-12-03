@@ -9,8 +9,12 @@ export interface JournalEntry {
   readonly output: JsonValue;
 }
 
+/** Kinds a worker records; `wait_event` and `llm` arrive with their milestones. */
+export type StepKind = "run" | "sleep";
+
 export interface NewStep {
   readonly runId: string;
+  readonly kind: StepKind;
   readonly seq: number;
   readonly name: string;
   readonly output: JsonValue;
@@ -36,7 +40,8 @@ export async function journalPosition(
 }
 
 /**
- * Appends a succeeded step. Times come from the database clock; the start is derived from
+ * Appends a succeeded step. A sleep is recorded when it starts, with a null output, so a
+ * replay passes it at once; the wait itself lives in waits. Times come from the database clock; the start is derived from
  * the worker's reported duration so worker clock skew cannot distort the timeline.
  * Callers hold the task's row lock, so no other report for this run can race this insert;
  * the primary key would reject one if it did.
@@ -44,7 +49,7 @@ export async function journalPosition(
 export async function insertStep(tx: Queryable, step: NewStep): Promise<void> {
   await tx`
     INSERT INTO steps (run_id, seq, name, kind, status, output, attempts, started_at, finished_at)
-    VALUES (${step.runId}, ${step.seq}, ${step.name}, 'run', 'succeeded',
+    VALUES (${step.runId}, ${step.seq}, ${step.name}, ${step.kind}, 'succeeded',
             ${jsonb(step.output)}::text::jsonb, 1,
             now() - make_interval(secs => ${step.durationMs / 1000}), now())`;
 }

@@ -65,7 +65,7 @@ export async function reportStep(
           await extendLease(tx, command.taskId, deps.leaseMs);
           return { recorded: false };
         case "record":
-          await insertStep(tx, { runId, ...command });
+          await insertStep(tx, { runId, kind: "run", ...command });
           await markRunRunning(tx, runId);
           await recordProgress(tx, command.taskId, deps.leaseMs);
           return { recorded: true };

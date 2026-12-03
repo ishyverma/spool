@@ -14,6 +14,8 @@ export interface EngineMetrics {
   readonly stepFailures: Counter;
   /** Runs moved to failed, by why: non_retryable, attempts_exhausted or lease_expired. */
   readonly runsFailed: Counter<"reason">;
+  /** Sleeping runs queued again by the waker. */
+  readonly runsWoken: Counter;
 }
 
 export function createMetrics(): EngineMetrics {
@@ -39,6 +41,11 @@ export function createMetrics(): EngineMetrics {
       name: "spool_runs_failed_total",
       help: "Runs moved to failed (the dead-letter state), by reason",
       labelNames: ["reason"],
+      registers: [registry],
+    }),
+    runsWoken: new Counter({
+      name: "spool_runs_woken_total",
+      help: "Sleeping runs queued again because their wake time passed",
       registers: [registry],
     }),
   };

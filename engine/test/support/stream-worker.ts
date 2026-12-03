@@ -156,6 +156,18 @@ export class StreamWorker {
     return this.reply(requestId);
   }
 
+  sleep(sleep: {
+    taskId: bigint;
+    attempt: number;
+    seq: number;
+    name?: string;
+    durationMs: bigint;
+  }) {
+    const requestId = this.#nextRequestId++;
+    this.send({ kind: { case: "sleep", value: { name: "(sleep)", ...sleep, requestId } } });
+    return this.reply(requestId);
+  }
+
   complete(completion: { taskId: bigint; attempt: number; output: JsonValue }) {
     const requestId = this.#nextRequestId++;
     this.send({

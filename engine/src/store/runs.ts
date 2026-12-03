@@ -76,3 +76,14 @@ export async function markRunRunning(tx: Queryable, runId: string): Promise<void
     UPDATE runs SET status = 'running', updated_at = now()
     WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("running")}::text[])`;
 }
+
+/**
+ * Parks a run that has just started a sleep. Returns false, changing nothing, when the
+ * run's status does not allow it.
+ */
+export async function markRunSleeping(tx: Queryable, runId: string): Promise<boolean> {
+  const rows = await tx`
+    UPDATE runs SET status = 'sleeping', updated_at = now()
+    WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("sleeping")}::text[])`;
+  return rows.count === 1;
+}

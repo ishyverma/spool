@@ -26,6 +26,7 @@ import {
   LeaseLostError,
   NonRetryableError,
   RequestFailedError,
+  RunSleepingError,
   StepFailedError,
   StepMismatchError,
   WorkerStoppedError,
@@ -456,6 +457,16 @@ export class Worker {
         );
       },
       recordFailure,
+      recordSleep: async (sleep) => {
+        await this.#deliver(
+          (requestId) => ({
+            case: "sleep",
+            value: { requestId, ...lease, ...sleep, durationMs: BigInt(sleep.durationMs) },
+          }),
+          signal,
+          { ...fields, stepSeq: sleep.seq },
+        );
+      },
       stop: (reason) => {
         controller.abort(reason);
       },
@@ -507,7 +518,9 @@ export class Worker {
   }
 
   #logStop(error: unknown, fields: Record<string, unknown>): void {
-    if (error instanceof LeaseLostError && error.afterResend) {
+    if (error instanceof RunSleepingError) {
+      this.#logger.info({ ...fields, sleepMs: error.durationMs }, "run sleeping");
+    } else if (error instanceof LeaseLostError && error.afterResend) {
       this.#logger.info(
         fields,
         "lease lost after a resend; the first copy, sent before the connection dropped, may have been applied",

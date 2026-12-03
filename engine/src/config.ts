@@ -29,6 +29,8 @@ const environment = z.object({
   SPOOL_LEASE_SECONDS: integer(1, 3600, 30),
   /** How often each engine returns expired leases to the queue; recovery takes lease + this. */
   SPOOL_REAPER_INTERVAL_MS: integer(10, 60_000, 500),
+  /** How often each engine queues sleeping runs whose time has come; a sleep ends up to this late. */
+  SPOOL_WAKER_INTERVAL_MS: integer(10, 60_000, 250),
   /** How often a worker stream with free slots looks for work; the wake-up latency when idle. */
   SPOOL_POLL_INTERVAL_MS: integer(10, 10_000, 250),
   /** The first retry of a failed step waits up to this long; each retry doubles it (PRD §5). */
@@ -50,6 +52,7 @@ export interface Config {
   readonly dbPoolSize: number;
   readonly leaseMs: number;
   readonly reaperIntervalMs: number;
+  readonly wakerIntervalMs: number;
   readonly pollIntervalMs: number;
   readonly retry: RetryPolicy;
   readonly maxLeaseExpiries: number;
@@ -96,6 +99,7 @@ export function loadConfig(env: Environment): Config {
     dbPoolSize: values.SPOOL_DB_POOL_SIZE,
     leaseMs: values.SPOOL_LEASE_SECONDS * 1000,
     reaperIntervalMs: values.SPOOL_REAPER_INTERVAL_MS,
+    wakerIntervalMs: values.SPOOL_WAKER_INTERVAL_MS,
     pollIntervalMs: values.SPOOL_POLL_INTERVAL_MS,
     retry: { baseMs: values.SPOOL_RETRY_BASE_MS, capMs: values.SPOOL_RETRY_CAP_MS },
     maxLeaseExpiries: values.SPOOL_MAX_LEASE_EXPIRIES,

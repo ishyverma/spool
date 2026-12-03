@@ -208,6 +208,9 @@ export async function deleteLeasedTask(
 
 export interface LockedTask {
   readonly runId: string;
+  readonly tenantId: string;
+  readonly queue: string;
+  readonly workflow: string;
   /** Consecutive failures of the run's next step. */
   readonly stepFailures: number;
 }
@@ -225,7 +228,9 @@ export async function lockLeasedTask(
   lease: LeaseToken,
 ): Promise<LockedTask | undefined> {
   const [row] = await tx<LockedTask[]>`
-    SELECT run_id AS "runId", step_failures AS "stepFailures" FROM tasks
+    SELECT run_id AS "runId", tenant_id AS "tenantId", queue, workflow,
+           step_failures AS "stepFailures"
+    FROM tasks
     WHERE id = ${lease.taskId}::bigint
       AND lease_owner = ${lease.owner}
       AND attempt = ${lease.attempt}

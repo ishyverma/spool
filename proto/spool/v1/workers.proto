@@ -24,6 +24,7 @@ message ConnectRequest {
     Completion completion = 4;
     Heartbeat heartbeat = 5;
     StepFailure step_failure = 6;
+    Sleep sleep = 7;
   }
 }
 
@@ -75,6 +76,23 @@ message StepFailure {
   // How many times the step may run in all, from 1 to 100.
   int32 max_attempts = 8;
   int32 duration_ms = 9;
+}
+
+// Parks the run for a while (ctx.sleep). Records step `seq` as a sleep and gives the task
+// up, so a sleeping run holds no worker, lease or connection. Answered with an Ack once
+// the sleep is recorded; the worker then stops the run, and once `duration_ms` has passed
+// on the database clock the engine queues it again for any worker, which replays the sleep
+// from the journal and goes on. Fenced like a step report.
+message Sleep {
+  uint64 request_id = 1;
+  int64 task_id = 2;
+  int32 attempt = 3;
+  // Must be the next step: a recorded sleep is replayed, never reported again.
+  int32 seq = 4;
+  // Stable across replays; checked against the journal.
+  string name = 5;
+  // From 0 to 31,536,000,000 (365 days).
+  int64 duration_ms = 6;
 }
 
 message StepError {

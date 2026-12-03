@@ -58,3 +58,17 @@ A step report is five statements on primary keys, about 0.5 ms of execution in o
 
 - `loadJournals` touches nearly one heap block per step row (872 blocks for 1,000 rows), because the steps of one run are written at different times and land on different pages. A claim batch of 100 long runs costs milliseconds. If benchmarks show it, ship only journals the worker lacks, or cluster `steps` by run in the history partitions (M6).
 - If many ready tasks belong to workflows no worker serves, the `workflow` filter discards more rows per claim. Revisit when routing is built (D12).
+
+## Waker (`wakeSleepers`, batch of 100)
+
+Setup: PostgreSQL 18.7 (Docker, default settings), Apple M3, 20,000 sleeping runs over 4 queues, 1,039 of them due, the rest due over the next day, `VACUUM ANALYZE` first, inside `BEGIN ... ROLLBACK`.
+
+| Part                | Plan                                                                                                         | Execution |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ | --------- |
+| Pick due waits      | LockRows over Index Scan on `waits_wake`, `Index Cond: (wake_at <= now())`, `kind` a filter, stopping at 100 |           |
+| Delete them (`due`) | Index Scan on `waits_pkey` for the picked ids                                                                |           |
+| Requeue the runs    | Nested Loop over `due`, Index Scan on `runs_pkey`; status is a filter                                        |           |
+| Insert the tasks    | Hash Join of the two 100-row batches                                                                         |           |
+| Whole statement     |                                                                                                              | 0.99 ms   |
+
+Its cost grows with the batch, not with how many runs are asleep: the index scan reads due waits in wake order and stops at the limit.

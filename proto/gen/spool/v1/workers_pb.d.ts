@@ -56,6 +56,12 @@ export declare type ConnectRequest = Message<"spool.v1.ConnectRequest"> & {
      */
     value: StepFailure;
     case: "stepFailure";
+  } | {
+    /**
+     * @generated from field: spool.v1.Sleep sleep = 7;
+     */
+    value: Sleep;
+    case: "sleep";
   } | { case: undefined; value?: undefined };
 };
 
@@ -244,6 +250,59 @@ export declare type StepFailure = Message<"spool.v1.StepFailure"> & {
  * Use `create(StepFailureSchema)` to create a new message.
  */
 export declare const StepFailureSchema: GenMessage<StepFailure>;
+
+/**
+ * Parks the run for a while (ctx.sleep). Records step `seq` as a sleep and gives the task
+ * up, so a sleeping run holds no worker, lease or connection. Answered with an Ack once
+ * the sleep is recorded; the worker then stops the run, and once `duration_ms` has passed
+ * on the database clock the engine queues it again for any worker, which replays the sleep
+ * from the journal and goes on. Fenced like a step report.
+ *
+ * @generated from message spool.v1.Sleep
+ */
+export declare type Sleep = Message<"spool.v1.Sleep"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * @generated from field: int64 task_id = 2;
+   */
+  taskId: bigint;
+
+  /**
+   * @generated from field: int32 attempt = 3;
+   */
+  attempt: number;
+
+  /**
+   * Must be the next step: a recorded sleep is replayed, never reported again.
+   *
+   * @generated from field: int32 seq = 4;
+   */
+  seq: number;
+
+  /**
+   * Stable across replays; checked against the journal.
+   *
+   * @generated from field: string name = 5;
+   */
+  name: string;
+
+  /**
+   * From 0 to 31,536,000,000 (365 days).
+   *
+   * @generated from field: int64 duration_ms = 6;
+   */
+  durationMs: bigint;
+};
+
+/**
+ * Describes the message spool.v1.Sleep.
+ * Use `create(SleepSchema)` to create a new message.
+ */
+export declare const SleepSchema: GenMessage<Sleep>;
 
 /**
  * @generated from message spool.v1.StepError
