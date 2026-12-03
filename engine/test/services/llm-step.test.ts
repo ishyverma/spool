@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { LlmPrices } from "../../src/domain/llm.js";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
-import { claimTasksForWorker, type TaskAssignment } from "../../src/services/claim-tasks.js";
+import type { TaskAssignment } from "../../src/services/claim-tasks.js";
+import { claimAssignments } from "../support/claim.js";
 import { reportStep, type ReportStepCommand } from "../../src/services/report-step.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
@@ -29,7 +30,7 @@ async function claimedTask(): Promise<TaskAssignment> {
     input: {},
     idempotencyKey: undefined,
   });
-  const [task] = await claimTasksForWorker(
+  const [task] = await claimAssignments(
     db.sql,
     { workerId: "worker-1", queue, workflows: ["w"], maxTasks: 1 },
     LEASE_MS,

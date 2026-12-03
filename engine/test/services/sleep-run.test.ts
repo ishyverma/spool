@@ -7,7 +7,8 @@ import {
 } from "../../src/domain/errors.js";
 import { MAX_SLEEP_MS } from "../../src/domain/sleep.js";
 import { createMetrics } from "../../src/observability/metrics.js";
-import { claimTasksForWorker, type TaskAssignment } from "../../src/services/claim-tasks.js";
+import type { TaskAssignment } from "../../src/services/claim-tasks.js";
+import { claimAssignments } from "../support/claim.js";
 import { reportStep } from "../../src/services/report-step.js";
 import { sleepRun, type SleepRunCommand } from "../../src/services/sleep-run.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
@@ -31,7 +32,7 @@ function deps() {
 }
 
 async function claim(queue: string, workerId = "worker-1"): Promise<TaskAssignment[]> {
-  return claimTasksForWorker(db.sql, { workerId, queue, workflows: ["w"], maxTasks: 10 }, LEASE_MS);
+  return claimAssignments(db.sql, { workerId, queue, workflows: ["w"], maxTasks: 10 }, LEASE_MS);
 }
 
 async function claimedRun() {

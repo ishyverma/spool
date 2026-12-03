@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { claimTasks, releaseExpiredLeases, type ClaimRequest } from "../../src/store/tasks.js";
+import {
+  claimTasks as claimRound,
+  releaseExpiredLeases,
+  type ClaimedTask,
+  type ClaimRequest,
+} from "../../src/store/tasks.js";
+import type { Queryable } from "../../src/store/transaction.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
 
 let db: TestDatabase;
@@ -14,7 +20,13 @@ afterAll(async () => {
   await db.drop();
 });
 
+/** The tasks one claim leased, for tests about what is claimed rather than whose turn. */
+async function claimTasks(sql: Queryable, claim: ClaimRequest): Promise<ClaimedTask[]> {
+  return (await claimRound(sql, claim)).tasks;
+}
+
 interface SeedOptions {
+  readonly tenant?: string;
   readonly workflow?: string;
   readonly priority?: number;
   /** Seconds from the database's now(); positive means not yet runnable. */
@@ -29,7 +41,8 @@ function freshQueue(): string {
 async function seed(queue: string, count: number, options: SeedOptions = {}): Promise<string[]> {
   const rows = await db.sql<{ runId: string }[]>`
     INSERT INTO tasks (run_id, queue, tenant_id, workflow, priority, run_after)
-    SELECT gen_random_uuid(), ${queue}, 't', ${options.workflow ?? "w"}, ${options.priority ?? 0},
+    SELECT gen_random_uuid(), ${queue}, ${options.tenant ?? "t"}, ${options.workflow ?? "w"},
+           ${options.priority ?? 0},
            now() + make_interval(secs => ${options.runAfterSeconds ?? 0})
     FROM generate_series(1, ${count})
     RETURNING run_id AS "runId"`;
@@ -129,20 +142,104 @@ describe("claimTasks", () => {
   });
 });
 
-describe("claimTasks under contention", () => {
-  it("never leases a task to two of many concurrent claimers", async () => {
+describe("claimTasks across tenants", () => {
+  /** Tenants of the tasks a claim leased, in the order the claim returned them. */
+  const tenantsOf = (tasks: readonly ClaimedTask[]) => tasks.map((task) => task.tenantId);
+
+  it("gives every tenant with work a turn, however deep one tenant's backlog", async () => {
     const queue = freshQueue();
+    // First in tenant order and oldest, so it would fill the claim if it were allowed to.
+    await seed(queue, 500, { tenant: "a-noisy", runAfterSeconds: -60 });
+    for (const tenant of ["b", "c", "d"]) await seed(queue, 1, { tenant });
+
+    const { tasks } = await claimRound(db.sql, request(queue, { limit: 4 }));
+
+    expect(tenantsOf(tasks).toSorted()).toEqual(["a-noisy", "b", "c", "d"]);
+  });
+
+  it("takes turns: each tenant's first task before any tenant's second", async () => {
+    const queue = freshQueue();
+    await seed(queue, 3, { tenant: "a" });
+    await seed(queue, 3, { tenant: "b" });
+    await seed(queue, 1, { tenant: "c" });
+
+    const { tasks } = await claimRound(db.sql, request(queue, { limit: 7 }));
+
+    expect(tenantsOf(tasks)).toEqual(["a", "b", "c", "a", "b", "a", "b"]);
+  });
+
+  it("gives a lone tenant the whole claim", async () => {
+    const queue = freshQueue();
+    await seed(queue, 20, { tenant: "only" });
+
+    const { tasks } = await claimRound(db.sql, request(queue, { limit: 10 }));
+
+    expect(tasks).toHaveLength(10);
+  });
+
+  it("starts after the tenant served last and wraps around to the start", async () => {
+    const queue = freshQueue();
+    for (const tenant of ["a", "b", "c", "d"]) await seed(queue, 5, { tenant });
+
+    const first = await claimRound(db.sql, request(queue, { limit: 2 }));
+    const second = await claimRound(db.sql, request(queue, { limit: 2, after: first.lastTenant }));
+    const third = await claimRound(db.sql, request(queue, { limit: 3, after: second.lastTenant }));
+
+    expect(tenantsOf(first.tasks)).toEqual(["a", "b"]);
+    expect(first).toMatchObject({ lastTenant: "b", sawEveryTenant: false });
+    expect(tenantsOf(second.tasks)).toEqual(["c", "d"]);
+    expect(tenantsOf(third.tasks)).toEqual(["a", "b", "c"]);
+    expect(third.lastTenant).toBe("c");
+  });
+
+  it("says when it saw every tenant with work, so an empty claim means there is none", async () => {
+    const queue = freshQueue();
+    await seed(queue, 1, { tenant: "a" });
+    await seed(queue, 1, { tenant: "b", runAfterSeconds: 60 });
+
+    const claim = await claimRound(db.sql, request(queue, { limit: 5, after: "a" }));
+
+    expect(tenantsOf(claim.tasks)).toEqual(["a"]);
+    expect(claim.sawEveryTenant).toBe(true);
+    const empty = await claimRound(db.sql, request(queue, { limit: 5 }));
+    expect(empty).toMatchObject({ tasks: [], sawEveryTenant: true });
+  });
+
+  it("with a claim of one, says it saw every tenant when the only one has nothing runnable", async () => {
+    const queue = freshQueue();
+    await seed(queue, 1, { tenant: "backing-off", runAfterSeconds: 60 });
+
+    const claim = await claimRound(db.sql, request(queue, { limit: 1 }));
+
+    expect(claim).toEqual({ tasks: [], lastTenant: "backing-off", sawEveryTenant: true });
+  });
+
+  it("keeps the position when there is nothing to claim", async () => {
+    const claim = await claimRound(db.sql, request(freshQueue(), { after: "m" }));
+
+    expect(claim).toEqual({ tasks: [], lastTenant: "m", sawEveryTenant: true });
+  });
+});
+
+describe("claimTasks under contention", () => {
+  it("never leases a task to two of many concurrent claimers taking turns across tenants", async () => {
+    const queue = freshQueue();
+    const tenants = 40;
     const taskCount = 2000;
-    await seed(queue, taskCount);
+    for (let n = 0; n < tenants; n++) {
+      await seed(queue, taskCount / tenants, { tenant: `tenant-${String(n)}` });
+    }
     const claimers = 32;
     const pool = postgres(db.url, { max: claimers });
 
     async function drain(owner: string): Promise<string[]> {
       const won: string[] = [];
+      let after = "";
       for (;;) {
-        const batch = await claimTasks(pool, request(queue, { owner, limit: 7 }));
-        if (batch.length === 0) return won;
-        won.push(...batch.map((task) => task.runId));
+        const claim = await claimRound(pool, request(queue, { owner, limit: 7, after }));
+        after = claim.lastTenant;
+        if (claim.tasks.length === 0 && claim.sawEveryTenant) return won;
+        won.push(...claim.tasks.map((task) => task.runId));
       }
     }
 

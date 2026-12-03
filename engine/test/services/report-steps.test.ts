@@ -6,7 +6,8 @@ import {
   StepMismatchError,
 } from "../../src/domain/errors.js";
 import { createMetrics } from "../../src/observability/metrics.js";
-import { claimTasksForWorker, type TaskAssignment } from "../../src/services/claim-tasks.js";
+import type { TaskAssignment } from "../../src/services/claim-tasks.js";
+import { claimAssignments } from "../support/claim.js";
 import { reportStep, reportSteps, type ReportStepCommand } from "../../src/services/report-step.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
 import { renewLeases } from "../../src/store/tasks.js";
@@ -42,7 +43,7 @@ async function claimed(count: number): Promise<TaskAssignment[]> {
       idempotencyKey: undefined,
     });
   }
-  return claimTasksForWorker(
+  return claimAssignments(
     db.sql,
     { workerId: "worker-1", queue, workflows: ["w"], maxTasks: count },
     LEASE_MS,

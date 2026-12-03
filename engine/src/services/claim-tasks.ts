@@ -10,6 +10,32 @@ export interface ClaimTasksCommand {
   readonly workflows: readonly string[];
   /** The worker's free slots. */
   readonly maxTasks: number;
+  /** The round-robin position: the tenant this engine served last on the queue. */
+  readonly after?: string;
+}
+
+export interface WorkerClaim {
+  /** In turn order across tenants. */
+  readonly tasks: TaskAssignment[];
+  /** Where the next claim on the queue should start. */
+  readonly lastTenant: string;
+  /** False when tenants were left unseen, so an empty claim may be retried at once. */
+  readonly sawEveryTenant: boolean;
+}
+
+/** Where each queue's round-robin stands on this engine (D101). */
+export class TenantTurns {
+  readonly #after = new Map<string, string>();
+
+  /** The tenant served last on `queue`: the next claim starts after it. */
+  after(queue: string): string {
+    return this.#after.get(queue) ?? "";
+  }
+
+  /** A claim on `queue` got as far as `tenant`. */
+  advance(queue: string, tenant: string): void {
+    this.#after.set(queue, tenant);
+  }
 }
 
 export interface TaskAssignment {
@@ -24,8 +50,9 @@ export interface TaskAssignment {
 }
 
 /**
- * Leases tasks to a worker and attaches each run's input and journal. The worker id is the lease
- * owner, so only that worker's completion can pass fencing.
+ * Leases tasks to a worker, taking turns across tenants, and attaches each run's input and
+ * journal. The worker id is the lease owner, so only that worker's completion can pass
+ * fencing.
  *
  * If the reply never reaches the worker, the leases simply expire and the reaper returns
  * the tasks to the queue: nothing here needs undoing.
@@ -34,14 +61,16 @@ export async function claimTasksForWorker(
   sql: Sql,
   command: ClaimTasksCommand,
   leaseMs: number,
-): Promise<TaskAssignment[]> {
-  const claimed = await claimTasks(sql, {
+): Promise<WorkerClaim> {
+  const claim = await claimTasks(sql, {
     queue: command.queue,
     workflows: command.workflows,
     owner: command.workerId,
     limit: command.maxTasks,
     leaseMs,
+    ...(command.after === undefined ? {} : { after: command.after }),
   });
+  const claimed = claim.tasks;
   const runIds = claimed.map((task) => task.runId);
   // Read after the claim committed: any step recorded under an earlier lease is included,
   // and none can be added meanwhile because only the new lease holder may report.
@@ -49,7 +78,7 @@ export async function claimTasksForWorker(
     loadRunInputs(sql, runIds),
     loadJournals(sql, runIds),
   ]);
-  return claimed.map((task) => {
+  const tasks = claimed.map((task) => {
     const input = inputs.get(task.runId);
     // Every task is created with its run in one transaction and runs are never deleted.
     if (input === undefined) throw new Error(`task ${task.id} has no run`);
@@ -63,4 +92,5 @@ export async function claimTasksForWorker(
       journal: journals.get(task.runId) ?? [],
     };
   });
+  return { tasks, lastTenant: claim.lastTenant, sawEveryTenant: claim.sawEveryTenant };
 }

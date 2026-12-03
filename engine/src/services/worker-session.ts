@@ -6,7 +6,12 @@ import type { JsonValue } from "../domain/json.js";
 import type { EngineMetrics } from "../observability/metrics.js";
 import { isDatabaseUnavailable } from "../store/errors.js";
 import { MAX_CLAIM_BATCH, renewLeases } from "../store/tasks.js";
-import { claimTasksForWorker, type TaskAssignment } from "./claim-tasks.js";
+import {
+  claimTasksForWorker,
+  type TaskAssignment,
+  type TenantTurns,
+  type WorkerClaim,
+} from "./claim-tasks.js";
 import { completeTask } from "./complete-task.js";
 import { failStep, type FailStepOutcome } from "./fail-step.js";
 import type { ReportStepCommand } from "./report-step.js";
@@ -40,6 +45,8 @@ export interface WorkerSessionDeps {
   readonly llmPrices: LlmPrices;
   /** Where idle streams wait for a LISTEN notification, or the poll interval at most. */
   readonly wakeups: Wakeups;
+  /** Where each queue's round-robin across tenants stands on this engine. */
+  readonly turns: TenantTurns;
   /** Announces tasks this session made claimable (a wait that found its event). */
   readonly notifier: TaskNotifier;
   /** Records step reports, grouped with other streams' reports into shared transactions. */
@@ -132,16 +139,21 @@ export class WorkerSession {
    * nothing is leased that the worker did not receive while the stream is open.
    */
   async dispatch(signal: AbortSignal, deliver: (task: TaskAssignment) => boolean): Promise<void> {
-    const { sql, logger, leaseMs, pollIntervalMs, wakeups } = this.deps;
+    const { sql, logger, leaseMs, pollIntervalMs, wakeups, turns } = this.deps;
+    const { queue } = this.identity;
     while (!signal.aborted) {
       if (this.#wanted === 0) {
         await this.#untilPulled(signal);
         continue;
       }
-      let tasks: TaskAssignment[];
+      let claim: WorkerClaim;
       const asked = this.#wanted;
       try {
-        tasks = await claimTasksForWorker(sql, { ...this.identity, maxTasks: asked }, leaseMs);
+        claim = await claimTasksForWorker(
+          sql,
+          { ...this.identity, maxTasks: asked, after: turns.after(queue) },
+          leaseMs,
+        );
       } catch (error) {
         if (isDatabaseUnavailable(error))
           logger.warn({ err: error }, "claim failed: database unavailable");
@@ -149,6 +161,8 @@ export class WorkerSession {
         await pause(pollIntervalMs, signal);
         continue;
       }
+      turns.advance(queue, claim.lastTenant);
+      const { tasks } = claim;
       for (const task of tasks) {
         this.#wanted--;
         const log = { runId: task.runId, taskId: task.taskId, attempt: task.attempt };
@@ -157,9 +171,12 @@ export class WorkerSession {
         else logger.info(log, "claimed task could not be sent; its lease will expire");
       }
       // A full claim may have left more behind: pass the wake on to another idle stream.
-      if (tasks.length === asked) wakeups.notify(this.identity.queue);
-      // Nothing to claim: wait for a notification that work arrived, or the poll interval.
-      if (tasks.length === 0) await wakeups.wait(this.identity.queue, pollIntervalMs, signal);
+      if (tasks.length === asked) wakeups.notify(queue);
+      // Nothing to claim from any tenant: wait for a notification that work arrived, or the
+      // poll interval. An empty claim that left tenants unseen goes on to the next ones.
+      if (tasks.length === 0 && claim.sawEveryTenant) {
+        await wakeups.wait(queue, pollIntervalMs, signal);
+      }
     }
   }
 

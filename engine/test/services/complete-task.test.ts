@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LeaseLostError } from "../../src/domain/errors.js";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
 import { claimTasksForWorker, type TaskAssignment } from "../../src/services/claim-tasks.js";
+import { claimAssignments } from "../support/claim.js";
 import { completeTask, type CompleteTaskCommand } from "../../src/services/complete-task.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
 import { releaseExpiredLeases } from "../../src/store/tasks.js";
@@ -34,7 +35,7 @@ async function claimedRun(workerId = "worker-1"): Promise<TaskAssignment> {
 }
 
 async function claimAgain(queue: string, workerId: string): Promise<TaskAssignment> {
-  const [task] = await claimTasksForWorker(
+  const [task] = await claimAssignments(
     db.sql,
     { workerId, queue, workflows: ["w"], maxTasks: 1 },
     LEASE_MS,
@@ -93,7 +94,7 @@ describe("claimTasksForWorker", () => {
         { workerId: "w1", queue: `q-${randomUUID()}`, workflows: ["w"], maxTasks: 10 },
         LEASE_MS,
       ),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual({ tasks: [], lastTenant: "", sawEveryTenant: true });
   });
 });
 

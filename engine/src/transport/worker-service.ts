@@ -16,7 +16,7 @@ import {
   TooManyStreamsError,
 } from "../domain/errors.js";
 import type { EngineMetrics } from "../observability/metrics.js";
-import type { TaskAssignment } from "../services/claim-tasks.js";
+import { TenantTurns, type TaskAssignment } from "../services/claim-tasks.js";
 import { GroupCommit } from "../services/group-commit.js";
 import type { TaskNotifier } from "../services/notifier.js";
 import type { Wakeups } from "../services/wakeups.js";
@@ -169,7 +169,7 @@ function leaseMessage(lease: LeaseRef) {
 }
 
 /** What each stream needs: the service's settings and the engine's shared step batcher. */
-type SessionServiceDeps = WorkerServiceDeps & Pick<WorkerSessionDeps, "stepReports">;
+type SessionServiceDeps = WorkerServiceDeps & Pick<WorkerSessionDeps, "stepReports" | "turns">;
 
 export function registerWorkerService(router: ConnectRouter, serviceDeps: WorkerServiceDeps): void {
   // One per engine, shared by every stream, so reports from all workers share transactions.
@@ -177,7 +177,9 @@ export function registerWorkerService(router: ConnectRouter, serviceDeps: Worker
     (commands: readonly ReportStepCommand[]) => reportSteps(serviceDeps, commands),
     { ...serviceDeps.groupCommit, key: (command) => command.taskId },
   );
-  const deps: SessionServiceDeps = { ...serviceDeps, stepReports };
+  // One round-robin position per queue for the whole engine, so its streams take turns
+  // across tenants together rather than each starting from the first tenant.
+  const deps: SessionServiceDeps = { ...serviceDeps, stepReports, turns: new TenantTurns() };
   // Bounds the database polling and memory one engine takes on for workers, whoever holds
   // the API key. Counted per engine process, which is the unit that runs out.
   let openStreams = 0;

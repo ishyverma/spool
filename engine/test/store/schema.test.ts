@@ -107,9 +107,10 @@ describe("tasks", () => {
       SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'tasks'`;
     const definitions = new Map(rows.map((row) => [row.indexname, row.indexdef]));
 
-    expect(definitions.get("tasks_ready")).toMatch(
-      /\(queue, priority DESC.*, run_after\) WHERE \(lease_owner IS NULL\)/,
+    expect(definitions.get("tasks_fair")).toMatch(
+      /\(queue, tenant_id, priority DESC.*, run_after\) WHERE \(lease_owner IS NULL\)/,
     );
+    expect(definitions.has("tasks_ready")).toBe(false);
     expect(definitions.get("tasks_leases")).toMatch(
       /\(lease_expires_at\) WHERE \(lease_owner IS NOT NULL\)/,
     );

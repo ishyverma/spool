@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { InvalidArgumentError, LeaseLostError } from "../../src/domain/errors.js";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
-import { claimTasksForWorker, type TaskAssignment } from "../../src/services/claim-tasks.js";
+import type { TaskAssignment } from "../../src/services/claim-tasks.js";
+import { claimAssignments } from "../support/claim.js";
 import { failStep, type FailStepCommand } from "../../src/services/fail-step.js";
 import { reportStep } from "../../src/services/report-step.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
@@ -47,7 +48,7 @@ async function claimedRun(workerId = "worker-1") {
 /** Claims the queue's task, making a rescheduled one due first. */
 async function claimNow(queue: string, workerId = "worker-1"): Promise<TaskAssignment> {
   await db.sql`UPDATE tasks SET run_after = now() WHERE queue = ${queue} AND lease_owner IS NULL`;
-  const [task] = await claimTasksForWorker(
+  const [task] = await claimAssignments(
     db.sql,
     { workerId, queue, workflows: ["w"], maxTasks: 1 },
     LEASE_MS,
@@ -126,7 +127,7 @@ describe("failStep", () => {
     const { queue, task } = await claimedRun();
     await failStep(deps(), failure(task));
 
-    const early = await claimTasksForWorker(
+    const early = await claimAssignments(
       db.sql,
       { workerId: "worker-2", queue, workflows: ["w"], maxTasks: 1 },
       LEASE_MS,

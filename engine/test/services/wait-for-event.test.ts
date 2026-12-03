@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LeaseLostError } from "../../src/domain/errors.js";
 import type { JsonValue } from "../../src/domain/json.js";
 import { createMetrics } from "../../src/observability/metrics.js";
-import { claimTasksForWorker, type TaskAssignment } from "../../src/services/claim-tasks.js";
+import type { TaskAssignment } from "../../src/services/claim-tasks.js";
+import { claimAssignments } from "../support/claim.js";
 import { sendEvent } from "../../src/services/send-event.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
 import { waitForEvent, type WaitForEventCommand } from "../../src/services/wait-for-event.js";
@@ -27,11 +28,7 @@ function deps() {
 }
 
 async function claim(queue: string, workerId = "worker-1"): Promise<TaskAssignment[]> {
-  return claimTasksForWorker(
-    db.sql,
-    { workerId, queue, workflows: ["w"], maxTasks: 1000 },
-    LEASE_MS,
-  );
+  return claimAssignments(db.sql, { workerId, queue, workflows: ["w"], maxTasks: 1000 }, LEASE_MS);
 }
 
 /** A claimed run of its own tenant, so events in one test never reach another's runs. */

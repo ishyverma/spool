@@ -6,7 +6,8 @@ import {
   StepMismatchError,
 } from "../../src/domain/errors.js";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
-import { claimTasksForWorker, type TaskAssignment } from "../../src/services/claim-tasks.js";
+import type { TaskAssignment } from "../../src/services/claim-tasks.js";
+import { claimAssignments } from "../support/claim.js";
 import { completeTask } from "../../src/services/complete-task.js";
 import { reportStep, type ReportStepCommand } from "../../src/services/report-step.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
@@ -41,7 +42,7 @@ async function trigger(queue: string): Promise<string> {
 }
 
 async function claim(queue: string, workerId = "worker-1"): Promise<TaskAssignment[]> {
-  return claimTasksForWorker(db.sql, { workerId, queue, workflows: ["w"], maxTasks: 10 }, LEASE_MS);
+  return claimAssignments(db.sql, { workerId, queue, workflows: ["w"], maxTasks: 10 }, LEASE_MS);
 }
 
 async function claimedRun(workerId = "worker-1") {

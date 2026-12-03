@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LeaseLostError } from "../../src/domain/errors.js";
 import { createMetrics } from "../../src/observability/metrics.js";
-import { claimTasksForWorker, type TaskAssignment } from "../../src/services/claim-tasks.js";
+import type { TaskAssignment } from "../../src/services/claim-tasks.js";
+import { claimAssignments } from "../support/claim.js";
 import { completeTask } from "../../src/services/complete-task.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
 import { releaseExpiredLeases } from "../../src/store/tasks.js";
@@ -71,7 +72,7 @@ describe("concurrent completions of one lease", () => {
   it("apply exactly one per run and reject the rest", async () => {
     const queue = `q-${randomUUID()}`;
     const runIds = await seedRuns(queue, 40);
-    const tasks = await claimTasksForWorker(
+    const tasks = await claimAssignments(
       db.sql,
       { workerId: "worker", queue, workflows: ["w"], maxTasks: 40 },
       30_000,
@@ -157,7 +158,7 @@ async function churn(queue: string, options: { readonly tolerateConnectionLoss: 
     while (!finished) {
       if (Date.now() > deadline) throw new Error("runs did not all finish within 45 s");
       await guarded(async () => {
-        const tasks = await claimTasksForWorker(
+        const tasks = await claimAssignments(
           pool,
           { workerId: owner, queue, workflows: ["w"], maxTasks: 3 },
           Math.random() < 0.7 ? 1 : 5000,

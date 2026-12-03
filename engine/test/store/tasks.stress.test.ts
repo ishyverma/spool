@@ -66,7 +66,7 @@ async function churn(queue: string, options: { readonly tolerateConnectionLoss: 
     const owner = `worker-${String(n)}`;
     for (let round = 0; round < 120; round++) {
       await guarded(async () => {
-        const batch = await claimTasks(pool, {
+        const { tasks: batch } = await claimTasks(pool, {
           queue,
           workflows: ["w"],
           owner,
