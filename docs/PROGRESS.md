@@ -48,13 +48,15 @@
 
 - M5 step 4: release 0.1 (tag `v0.1.0`, [docs/RELEASE-0.1.md](RELEASE-0.1.md)). Every package is at 0.1.0; the release notes list each PRD feature in or out, the guarantees, the measured baseline and the known limits. Checked at the tagged commit: lint, typecheck, the full suite and the image build, locally and in CI. M5 is complete.
 
+- M6 step 1: worker streams answer requests concurrently (D93). The baseline's engine answered each stream's requests one at a time, so four workers capped step transactions in progress at four. Now up to 1,024 per stream, each reply sent as it finishes. Proven by a report blocked on a locked row while another run's report on the same stream is answered (it timed out before). Measured (docs/BENCHMARKS.md, M6 table): 484 to 1,946 steps/s sustained, and at 50% load enqueue-to-start p50 141 to 45 ms and p99 255 to 102 ms. The new plateau is per-step statements and commits through the 10-connection pool.
+
 ## Next
 
-- M6 step 1: group commit of step reports, the measured bottleneck (docs/BENCHMARKS.md: one WAL flush per step transaction). Each engine collects the step reports that arrive within a few milliseconds (or up to 100) and records them in one transaction, each still fenced on its own lease, answering each report only after the commit. Proof: the existing journal, fencing and chaos tests unchanged; a fenced-out report in a batch does not fail the others; then `make bench SCENARIO=throughput` against the committed baseline, reporting the throughput gained and the latency it costs.
+- M6 step 2: group commit of step reports. An engine-wide batcher takes the step reports waiting when a flush can start (up to 100, a few flushes in flight) and records them in one transaction with set-based statements: one fenced `FOR UPDATE` of the batch's tasks in id order, one journal-position query, one `INSERT` of the recorded steps, one runs update, one lease renewal; each report is still judged on its own (lease, duplicate, mismatch, gap) and answered after the commit. Proof: the journal, fencing and stress tests unchanged; a batch mixing valid, stale, duplicate and mismatched reports answers each correctly; then `make bench` against the step 1 numbers.
 
 ## Not verified
 
-- PRD targets not met by the baseline (docs/BENCHMARKS.md): 2,000 steps/s (484 measured) and enqueue-to-start p99 under 50 ms (255 ms, the poll floor). Both are M6 work.
+- PRD targets not yet met (docs/BENCHMARKS.md): 2,000 steps/s (1,946 after M6 step 1) and enqueue-to-start p99 under 50 ms (102 ms at 50% load; the 250 ms poll floor at light load).
 - The baseline is from a laptop with everything on one machine and Postgres in Docker Desktop; repeats of one point vary widely (p99 523 ms to 3 s at the overloaded point).
 - Recovery time is lease + reaper interval + the next claim; measured only in a test on a laptop (under 2 s with a 1 s lease), not benchmarked.
 - A completion whose reply was lost and is resent gets `LEASE_LOST` even though the first copy committed; the SDK logs it as possibly applied (D62). Completions are not idempotent on the engine side yet.
