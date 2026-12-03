@@ -183,6 +183,54 @@ describe("engine process", () => {
     expect(await engine.exited).toBe(0);
   });
 
+  it("wakes a sleeping run on its own and hands it to the next worker with its journal", async () => {
+    const engine = spawnEngine({
+      ...env(),
+      SPOOL_WAKER_INTERVAL_MS: "50",
+      SPOOL_POLL_INTERVAL_MS: "20",
+    });
+    const url = await engine.listening();
+    const queue = `q-${randomUUID()}`;
+    const worker = new StreamWorker(transport(url), {
+      workerId: "sleeper",
+      queue,
+      workflows: ["w"],
+      pull: 1,
+    });
+
+    try {
+      const { runId } = await runClient(url).triggerRun({
+        tenantId: "t",
+        workflow: "w",
+        queue,
+        input,
+      });
+      const task = await worker.next("task");
+      const slept = await worker.sleep({
+        taskId: task.taskId,
+        attempt: task.attempt,
+        seq: 0,
+        durationMs: 300n,
+      });
+      expect(slept.case).toBe("ack");
+
+      // Nothing outside the engine wakes it: its own waker loop must.
+      worker.pull(1);
+      const woken = await worker.next("task");
+      expect(woken.runId).toBe(runId);
+      expect(woken.journal.map((entry) => entry.name)).toEqual(["(sleep)"]);
+      const [row] = await db.sql<{ sleptMs: number }[]>`
+        SELECT extract(epoch FROM now() - started_at)::float8 * 1000 AS "sleptMs"
+        FROM steps WHERE run_id = ${runId} AND seq = 0`;
+      expect(row?.sleptMs).toBeGreaterThanOrEqual(300);
+    } finally {
+      await worker.disconnect();
+      engine.child.kill("SIGTERM");
+    }
+    // A clean exit also proves the waker's timer was cleared on shutdown.
+    expect(await engine.exited).toBe(0);
+  });
+
   it("fails a run whose workers keep dying, after SPOOL_MAX_LEASE_EXPIRIES expiries in a row", async () => {
     const engine = spawnEngine({
       ...env(),

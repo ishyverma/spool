@@ -85,6 +85,8 @@ export interface WorkerServiceDeps {
   readonly retry: RetryPolicy;
   /** Aborted when the engine shuts down: every stream stops claiming and ends. */
   readonly stopping: AbortSignal;
+  /** The server closes a connection silent for this long; heartbeats must come more often. */
+  readonly idleTimeoutMs: number;
 }
 
 function taskMessage(task: TaskAssignment): Response {
@@ -162,7 +164,7 @@ async function* serve(
   outbox.push({
     kind: {
       case: "ready",
-      value: { leaseMs: deps.leaseMs, heartbeatIntervalMs: Math.floor(deps.leaseMs / 3) },
+      value: { leaseMs: deps.leaseMs, heartbeatIntervalMs: heartbeatInterval(deps) },
     },
   });
   const dispatcher = session.dispatch(closing, (task) => outbox.push(taskMessage(task)));
@@ -203,6 +205,16 @@ async function* serve(
     await dispatcher;
     log.info({ reason: closeReason(context.signal, deps.stopping) }, "worker disconnected");
   }
+}
+
+/**
+ * How often the worker must heartbeat. Three per lease, so a lease survives two lost
+ * heartbeats; and three per idle timeout, because heartbeats are also what keeps an idle
+ * stream open: the server closes a silent connection, and HTTP/2 PINGs do not count as
+ * traffic for Node's idle timer.
+ */
+function heartbeatInterval(deps: WorkerServiceDeps): number {
+  return Math.max(1, Math.floor(Math.min(deps.leaseMs, deps.idleTimeoutMs) / 3));
 }
 
 function closeReason(client: AbortSignal, stopping: AbortSignal): string {

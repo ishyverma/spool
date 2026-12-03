@@ -111,7 +111,8 @@ message Completion {
   google.protobuf.Value output = 4;
 }
 
-// Renews the listed leases. Answered with a HeartbeatAck naming the ones that were lost.
+// Renews the listed leases, which may be none: an empty heartbeat keeps an idle stream
+// open. Answered with a HeartbeatAck naming the leases that were lost.
 message Heartbeat {
   uint64 request_id = 1;
   repeated LeaseRef leases = 2;
@@ -135,7 +136,8 @@ message ConnectResponse {
 
 message Ready {
   int32 lease_ms = 1;
-  // Send a Heartbeat at least this often while holding leases.
+  // Send a Heartbeat at least this often, with or without leases: it renews them and keeps
+  // the stream alive, since the engine closes a connection that stays silent.
   int32 heartbeat_interval_ms = 2;
 }
 

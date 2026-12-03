@@ -336,9 +336,12 @@ export class Worker {
     this.#connection?.send({ kind: { case: "pull", value: { count: 1 } } });
   }
 
+  /**
+   * Renews the leases of running runs. Sent even with none: it is also the keep-alive that
+   * stops the engine closing an idle stream (an empty heartbeat costs it no database work).
+   */
   async #heartbeat(connection: Connection): Promise<void> {
     const runs = [...this.#runs.values()];
-    if (runs.length === 0) return;
     const requestId = this.#nextRequestId++;
     let reply: Reply;
     try {

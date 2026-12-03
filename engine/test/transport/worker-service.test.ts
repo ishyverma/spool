@@ -85,6 +85,22 @@ describe("worker stream", () => {
     expect(worker.responses[0]?.kind.case).toBe("ready");
   });
 
+  it("asks for heartbeats well inside the idle timeout, however long the lease", async () => {
+    const longLeases = await startTestServer(db, { leaseMs: 3_600_000, idleTimeoutMs: 60_000 });
+    const worker = new StreamWorker(transport(longLeases.url), {
+      workerId: "worker-1",
+      queue: `q-${randomUUID()}`,
+      pull: 0,
+    });
+    try {
+      const ready = await worker.next("ready");
+      expect(ready).toMatchObject({ leaseMs: 3_600_000, heartbeatIntervalMs: 20_000 });
+    } finally {
+      await worker.disconnect();
+      await longLeases.close();
+    }
+  });
+
   it("runs a workflow end to end: task with input, step reports, completion", async () => {
     const queue = `q-${randomUUID()}`;
     const runId = await trigger(queue, { topic: "streams" });
