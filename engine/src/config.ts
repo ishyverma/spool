@@ -34,6 +34,12 @@ const llmPrices = z
 
 const environment = z.object({
   DATABASE_URL: databaseUrl,
+  /**
+   * A direct connection to Postgres for what needs a session: the migrations' advisory lock
+   * and LISTEN. Set it when DATABASE_URL points at a transaction pooler such as PgBouncer;
+   * it defaults to DATABASE_URL.
+   */
+  SPOOL_DIRECT_DATABASE_URL: databaseUrl.optional(),
   SPOOL_API_KEY: z.string().min(32, "must be at least 32 characters"),
   SPOOL_HOST: z.string().min(1).prefault("127.0.0.1"),
   SPOOL_PORT: integer(0, 65_535, 7070),
@@ -71,6 +77,8 @@ const environment = z.object({
 
 export interface Config {
   readonly databaseUrl: string;
+  /** For migrations and LISTEN, which need a session; DATABASE_URL unless set. */
+  readonly directDatabaseUrl: string;
   readonly apiKey: string;
   readonly host: string;
   readonly port: number;
@@ -122,6 +130,7 @@ export function loadConfig(env: Environment): Config {
   );
   return {
     databaseUrl: values.DATABASE_URL,
+    directDatabaseUrl: values.SPOOL_DIRECT_DATABASE_URL ?? values.DATABASE_URL,
     apiKey: values.SPOOL_API_KEY,
     host: values.SPOOL_HOST,
     port: values.SPOOL_PORT,

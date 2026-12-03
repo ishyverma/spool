@@ -20,7 +20,8 @@ export interface Engine {
 }
 
 export async function startEngine(config: Config, logger: Logger): Promise<Engine> {
-  await applyMigrations(config.databaseUrl);
+  // Migrations hold a session advisory lock, so they bypass any transaction pooler.
+  await applyMigrations(config.directDatabaseUrl);
   const sql = postgres(config.databaseUrl, {
     max: config.dbPoolSize,
     onnotice: () => undefined,
@@ -51,7 +52,12 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
     const wakeups = new Wakeups();
     let listener: Awaited<ReturnType<typeof startTaskListener>> | undefined;
     try {
-      listener = await startTaskListener({ databaseUrl: config.databaseUrl, wakeups, logger });
+      // LISTEN needs a session too: it would never hear a notification through a pooler.
+      listener = await startTaskListener({
+        databaseUrl: config.directDatabaseUrl,
+        wakeups,
+        logger,
+      });
       const server = await startServer({
         ...config,
         sql,
