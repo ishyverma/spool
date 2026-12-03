@@ -9,7 +9,7 @@ import { file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
  * Describes the file spool/v1/workers.proto.
  */
 export const file_spool_v1_workers = /*@__PURE__*/
-  fileDesc("ChZzcG9vbC92MS93b3JrZXJzLnByb3RvEghzcG9vbC52MSLZAgoOQ29ubmVjdFJlcXVlc3QSIAoFaGVsbG8YASABKAsyDy5zcG9vbC52MS5IZWxsb0gAEh4KBHB1bGwYAiABKAsyDi5zcG9vbC52MS5QdWxsSAASJAoEc3RlcBgDIAEoCzIULnNwb29sLnYxLlN0ZXBSZXBvcnRIABIqCgpjb21wbGV0aW9uGAQgASgLMhQuc3Bvb2wudjEuQ29tcGxldGlvbkgAEigKCWhlYXJ0YmVhdBgFIAEoCzITLnNwb29sLnYxLkhlYXJ0YmVhdEgAEi0KDHN0ZXBfZmFpbHVyZRgGIAEoCzIVLnNwb29sLnYxLlN0ZXBGYWlsdXJlSAASIAoFc2xlZXAYByABKAsyDy5zcG9vbC52MS5TbGVlcEgAEjAKDndhaXRfZm9yX2V2ZW50GAggASgLMhYuc3Bvb2wudjEuV2FpdEZvckV2ZW50SABCBgoEa2luZCJZCgVIZWxsbxIRCgl3b3JrZXJfaWQYASABKAkSEQoJd29ya2Zsb3dzGAIgAygJEhIKBXF1ZXVlGAMgASgJSACIAQESDAoEcHVsbBgEIAEoBUIICgZfcXVldWUiFQoEUHVsbBINCgVjb3VudBgBIAEoBSKaAQoKU3RlcFJlcG9ydBISCgpyZXF1ZXN0X2lkGAEgASgEEg8KB3Rhc2tfaWQYAiABKAMSDwoHYXR0ZW1wdBgDIAEoBRILCgNzZXEYBCABKAUSDAoEbmFtZRgFIAEoCRImCgZvdXRwdXQYBiABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSEwoLZHVyYXRpb25fbXMYByABKAUiwAEKC1N0ZXBGYWlsdXJlEhIKCnJlcXVlc3RfaWQYASABKAQSDwoHdGFza19pZBgCIAEoAxIPCgdhdHRlbXB0GAMgASgFEgsKA3NlcRgEIAEoBRIMCgRuYW1lGAUgASgJEiIKBWVycm9yGAYgASgLMhMuc3Bvb2wudjEuU3RlcEVycm9yEhEKCXJldHJ5YWJsZRgHIAEoCBIUCgxtYXhfYXR0ZW1wdHMYCCABKAUSEwoLZHVyYXRpb25fbXMYCSABKAUibQoFU2xlZXASEgoKcmVxdWVzdF9pZBgBIAEoBBIPCgd0YXNrX2lkGAIgASgDEg8KB2F0dGVtcHQYAyABKAUSCwoDc2VxGAQgASgFEgwKBG5hbWUYBSABKAkSEwoLZHVyYXRpb25fbXMYBiABKAMirwEKDFdhaXRGb3JFdmVudBISCgpyZXF1ZXN0X2lkGAEgASgEEg8KB3Rhc2tfaWQYAiABKAMSDwoHYXR0ZW1wdBgDIAEoBRILCgNzZXEYBCABKAUSDAoEbmFtZRgFIAEoCRISCgpldmVudF9uYW1lGAYgASgJEiYKBW1hdGNoGAcgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBISCgp0aW1lb3V0X21zGAggASgDIioKCVN0ZXBFcnJvchIMCgR0eXBlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkiagoKQ29tcGxldGlvbhISCgpyZXF1ZXN0X2lkGAEgASgEEg8KB3Rhc2tfaWQYAiABKAMSDwoHYXR0ZW1wdBgDIAEoBRImCgZvdXRwdXQYBCABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUiQwoJSGVhcnRiZWF0EhIKCnJlcXVlc3RfaWQYASABKAQSIgoGbGVhc2VzGAIgAygLMhIuc3Bvb2wudjEuTGVhc2VSZWYiLAoITGVhc2VSZWYSDwoHdGFza19pZBgBIAEoAxIPCgdhdHRlbXB0GAIgASgFItcBCg9Db25uZWN0UmVzcG9uc2USIAoFcmVhZHkYASABKAsyDy5zcG9vbC52MS5SZWFkeUgAEiUKBHRhc2sYAiABKAsyFS5zcG9vbC52MS5DbGFpbWVkVGFza0gAEhwKA2FjaxgDIAEoCzINLnNwb29sLnYxLkFja0gAEiQKB2ZhaWx1cmUYBCABKAsyES5zcG9vbC52MS5GYWlsdXJlSAASLwoNaGVhcnRiZWF0X2FjaxgFIAEoCzIWLnNwb29sLnYxLkhlYXJ0YmVhdEFja0gAQgYKBGtpbmQiOAoFUmVhZHkSEAoIbGVhc2VfbXMYASABKAUSHQoVaGVhcnRiZWF0X2ludGVydmFsX21zGAIgASgFIrQBCgtDbGFpbWVkVGFzaxIPCgd0YXNrX2lkGAEgASgDEg4KBnJ1bl9pZBgCIAEoCRIRCgl0ZW5hbnRfaWQYAyABKAkSEAoId29ya2Zsb3cYBCABKAkSDwoHYXR0ZW1wdBgFIAEoBRIlCgVpbnB1dBgGIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZRInCgdqb3VybmFsGAcgAygLMhYuc3Bvb2wudjEuSm91cm5hbEVudHJ5IlEKDEpvdXJuYWxFbnRyeRILCgNzZXEYASABKAUSDAoEbmFtZRgCIAEoCRImCgZvdXRwdXQYAyABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUiKwoDQWNrEhIKCnJlcXVlc3RfaWQYASABKAQSEAoIcmVjb3JkZWQYAiABKAgiTwoHRmFpbHVyZRISCgpyZXF1ZXN0X2lkGAEgASgEEgwKBGNvZGUYAiABKAkSDwoHbWVzc2FnZRgDIAEoCRIRCglyZXRyeWFibGUYBCABKAgiRAoMSGVhcnRiZWF0QWNrEhIKCnJlcXVlc3RfaWQYASABKAQSIAoEbG9zdBgCIAMoCzISLnNwb29sLnYxLkxlYXNlUmVmMlUKDVdvcmtlclNlcnZpY2USRAoHQ29ubmVjdBIYLnNwb29sLnYxLkNvbm5lY3RSZXF1ZXN0Ghkuc3Bvb2wudjEuQ29ubmVjdFJlc3BvbnNlIgAoATABYgZwcm90bzM", [file_google_protobuf_struct]);
+  fileDesc("ChZzcG9vbC92MS93b3JrZXJzLnByb3RvEghzcG9vbC52MSLZAgoOQ29ubmVjdFJlcXVlc3QSIAoFaGVsbG8YASABKAsyDy5zcG9vbC52MS5IZWxsb0gAEh4KBHB1bGwYAiABKAsyDi5zcG9vbC52MS5QdWxsSAASJAoEc3RlcBgDIAEoCzIULnNwb29sLnYxLlN0ZXBSZXBvcnRIABIqCgpjb21wbGV0aW9uGAQgASgLMhQuc3Bvb2wudjEuQ29tcGxldGlvbkgAEigKCWhlYXJ0YmVhdBgFIAEoCzITLnNwb29sLnYxLkhlYXJ0YmVhdEgAEi0KDHN0ZXBfZmFpbHVyZRgGIAEoCzIVLnNwb29sLnYxLlN0ZXBGYWlsdXJlSAASIAoFc2xlZXAYByABKAsyDy5zcG9vbC52MS5TbGVlcEgAEjAKDndhaXRfZm9yX2V2ZW50GAggASgLMhYuc3Bvb2wudjEuV2FpdEZvckV2ZW50SABCBgoEa2luZCJZCgVIZWxsbxIRCgl3b3JrZXJfaWQYASABKAkSEQoJd29ya2Zsb3dzGAIgAygJEhIKBXF1ZXVlGAMgASgJSACIAQESDAoEcHVsbBgEIAEoBUIICgZfcXVldWUiFQoEUHVsbBINCgVjb3VudBgBIAEoBSLIAQoKU3RlcFJlcG9ydBISCgpyZXF1ZXN0X2lkGAEgASgEEg8KB3Rhc2tfaWQYAiABKAMSDwoHYXR0ZW1wdBgDIAEoBRILCgNzZXEYBCABKAUSDAoEbmFtZRgFIAEoCRImCgZvdXRwdXQYBiABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSEwoLZHVyYXRpb25fbXMYByABKAUSJAoDbGxtGAggASgLMhIuc3Bvb2wudjEuTGxtVXNhZ2VIAIgBAUIGCgRfbGxtIkYKCExsbVVzYWdlEg0KBW1vZGVsGAEgASgJEhQKDGlucHV0X3Rva2VucxgCIAEoBRIVCg1vdXRwdXRfdG9rZW5zGAMgASgFIsABCgtTdGVwRmFpbHVyZRISCgpyZXF1ZXN0X2lkGAEgASgEEg8KB3Rhc2tfaWQYAiABKAMSDwoHYXR0ZW1wdBgDIAEoBRILCgNzZXEYBCABKAUSDAoEbmFtZRgFIAEoCRIiCgVlcnJvchgGIAEoCzITLnNwb29sLnYxLlN0ZXBFcnJvchIRCglyZXRyeWFibGUYByABKAgSFAoMbWF4X2F0dGVtcHRzGAggASgFEhMKC2R1cmF0aW9uX21zGAkgASgFIm0KBVNsZWVwEhIKCnJlcXVlc3RfaWQYASABKAQSDwoHdGFza19pZBgCIAEoAxIPCgdhdHRlbXB0GAMgASgFEgsKA3NlcRgEIAEoBRIMCgRuYW1lGAUgASgJEhMKC2R1cmF0aW9uX21zGAYgASgDIq8BCgxXYWl0Rm9yRXZlbnQSEgoKcmVxdWVzdF9pZBgBIAEoBBIPCgd0YXNrX2lkGAIgASgDEg8KB2F0dGVtcHQYAyABKAUSCwoDc2VxGAQgASgFEgwKBG5hbWUYBSABKAkSEgoKZXZlbnRfbmFtZRgGIAEoCRImCgVtYXRjaBgHIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEgoKdGltZW91dF9tcxgIIAEoAyIqCglTdGVwRXJyb3ISDAoEdHlwZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJImoKCkNvbXBsZXRpb24SEgoKcmVxdWVzdF9pZBgBIAEoBBIPCgd0YXNrX2lkGAIgASgDEg8KB2F0dGVtcHQYAyABKAUSJgoGb3V0cHV0GAQgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlIkMKCUhlYXJ0YmVhdBISCgpyZXF1ZXN0X2lkGAEgASgEEiIKBmxlYXNlcxgCIAMoCzISLnNwb29sLnYxLkxlYXNlUmVmIiwKCExlYXNlUmVmEg8KB3Rhc2tfaWQYASABKAMSDwoHYXR0ZW1wdBgCIAEoBSLXAQoPQ29ubmVjdFJlc3BvbnNlEiAKBXJlYWR5GAEgASgLMg8uc3Bvb2wudjEuUmVhZHlIABIlCgR0YXNrGAIgASgLMhUuc3Bvb2wudjEuQ2xhaW1lZFRhc2tIABIcCgNhY2sYAyABKAsyDS5zcG9vbC52MS5BY2tIABIkCgdmYWlsdXJlGAQgASgLMhEuc3Bvb2wudjEuRmFpbHVyZUgAEi8KDWhlYXJ0YmVhdF9hY2sYBSABKAsyFi5zcG9vbC52MS5IZWFydGJlYXRBY2tIAEIGCgRraW5kIjgKBVJlYWR5EhAKCGxlYXNlX21zGAEgASgFEh0KFWhlYXJ0YmVhdF9pbnRlcnZhbF9tcxgCIAEoBSK0AQoLQ2xhaW1lZFRhc2sSDwoHdGFza19pZBgBIAEoAxIOCgZydW5faWQYAiABKAkSEQoJdGVuYW50X2lkGAMgASgJEhAKCHdvcmtmbG93GAQgASgJEg8KB2F0dGVtcHQYBSABKAUSJQoFaW5wdXQYBiABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSJwoHam91cm5hbBgHIAMoCzIWLnNwb29sLnYxLkpvdXJuYWxFbnRyeSJRCgxKb3VybmFsRW50cnkSCwoDc2VxGAEgASgFEgwKBG5hbWUYAiABKAkSJgoGb3V0cHV0GAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlIisKA0FjaxISCgpyZXF1ZXN0X2lkGAEgASgEEhAKCHJlY29yZGVkGAIgASgIIk8KB0ZhaWx1cmUSEgoKcmVxdWVzdF9pZBgBIAEoBBIMCgRjb2RlGAIgASgJEg8KB21lc3NhZ2UYAyABKAkSEQoJcmV0cnlhYmxlGAQgASgIIkQKDEhlYXJ0YmVhdEFjaxISCgpyZXF1ZXN0X2lkGAEgASgEEiAKBGxvc3QYAiADKAsyEi5zcG9vbC52MS5MZWFzZVJlZjJVCg1Xb3JrZXJTZXJ2aWNlEkQKB0Nvbm5lY3QSGC5zcG9vbC52MS5Db25uZWN0UmVxdWVzdBoZLnNwb29sLnYxLkNvbm5lY3RSZXNwb25zZSIAKAEwAWIGcHJvdG8z", [file_google_protobuf_struct]);
 
 /**
  * Describes the message spool.v1.ConnectRequest.
@@ -40,102 +40,109 @@ export const StepReportSchema = /*@__PURE__*/
   messageDesc(file_spool_v1_workers, 3);
 
 /**
+ * Describes the message spool.v1.LlmUsage.
+ * Use `create(LlmUsageSchema)` to create a new message.
+ */
+export const LlmUsageSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_workers, 4);
+
+/**
  * Describes the message spool.v1.StepFailure.
  * Use `create(StepFailureSchema)` to create a new message.
  */
 export const StepFailureSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 4);
+  messageDesc(file_spool_v1_workers, 5);
 
 /**
  * Describes the message spool.v1.Sleep.
  * Use `create(SleepSchema)` to create a new message.
  */
 export const SleepSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 5);
+  messageDesc(file_spool_v1_workers, 6);
 
 /**
  * Describes the message spool.v1.WaitForEvent.
  * Use `create(WaitForEventSchema)` to create a new message.
  */
 export const WaitForEventSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 6);
+  messageDesc(file_spool_v1_workers, 7);
 
 /**
  * Describes the message spool.v1.StepError.
  * Use `create(StepErrorSchema)` to create a new message.
  */
 export const StepErrorSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 7);
+  messageDesc(file_spool_v1_workers, 8);
 
 /**
  * Describes the message spool.v1.Completion.
  * Use `create(CompletionSchema)` to create a new message.
  */
 export const CompletionSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 8);
+  messageDesc(file_spool_v1_workers, 9);
 
 /**
  * Describes the message spool.v1.Heartbeat.
  * Use `create(HeartbeatSchema)` to create a new message.
  */
 export const HeartbeatSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 9);
+  messageDesc(file_spool_v1_workers, 10);
 
 /**
  * Describes the message spool.v1.LeaseRef.
  * Use `create(LeaseRefSchema)` to create a new message.
  */
 export const LeaseRefSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 10);
+  messageDesc(file_spool_v1_workers, 11);
 
 /**
  * Describes the message spool.v1.ConnectResponse.
  * Use `create(ConnectResponseSchema)` to create a new message.
  */
 export const ConnectResponseSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 11);
+  messageDesc(file_spool_v1_workers, 12);
 
 /**
  * Describes the message spool.v1.Ready.
  * Use `create(ReadySchema)` to create a new message.
  */
 export const ReadySchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 12);
+  messageDesc(file_spool_v1_workers, 13);
 
 /**
  * Describes the message spool.v1.ClaimedTask.
  * Use `create(ClaimedTaskSchema)` to create a new message.
  */
 export const ClaimedTaskSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 13);
+  messageDesc(file_spool_v1_workers, 14);
 
 /**
  * Describes the message spool.v1.JournalEntry.
  * Use `create(JournalEntrySchema)` to create a new message.
  */
 export const JournalEntrySchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 14);
+  messageDesc(file_spool_v1_workers, 15);
 
 /**
  * Describes the message spool.v1.Ack.
  * Use `create(AckSchema)` to create a new message.
  */
 export const AckSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 15);
+  messageDesc(file_spool_v1_workers, 16);
 
 /**
  * Describes the message spool.v1.Failure.
  * Use `create(FailureSchema)` to create a new message.
  */
 export const FailureSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 16);
+  messageDesc(file_spool_v1_workers, 17);
 
 /**
  * Describes the message spool.v1.HeartbeatAck.
  * Use `create(HeartbeatAckSchema)` to create a new message.
  */
 export const HeartbeatAckSchema = /*@__PURE__*/
-  messageDesc(file_spool_v1_workers, 17);
+  messageDesc(file_spool_v1_workers, 18);
 
 /**
  * The worker protocol: one long-lived bidirectional stream per worker process.

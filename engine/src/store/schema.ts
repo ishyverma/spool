@@ -66,6 +66,8 @@ export const steps = pgTable(
     output: jsonb("output"),
     error: jsonb("error"),
     attempts: integer("attempts").notNull().default(1),
+    /** For kind llm: the model, as the provider names it. */
+    model: text("model"),
     tokensIn: integer("tokens_in"),
     tokensOut: integer("tokens_out"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
@@ -76,6 +78,10 @@ export const steps = pgTable(
     primaryKey({ columns: [t.runId, t.seq] }),
     check("steps_kind_check", sql`${t.kind} IN ('run','sleep','wait_event','llm')`),
     check("steps_status_check", sql`${t.status} IN ('succeeded','failed')`),
+    check(
+      "steps_llm_check",
+      sql`(${t.kind} = 'llm') = (${t.model} IS NOT NULL) AND (${t.model} IS NULL) = (${t.tokensIn} IS NULL) AND (${t.model} IS NULL) = (${t.tokensOut} IS NULL)`,
+    ),
   ],
 );
 

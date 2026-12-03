@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PRICE_PER_MILLION_USD, type LlmPrices } from "./domain/llm.js";
 import type { RetryPolicy } from "./domain/retry.js";
 
 /** A whole number from an environment variable; rejects "", "1.5" and "80abc". */
@@ -14,6 +15,22 @@ const databaseUrl = z.url({
   protocol: /^postgres(ql)?$/,
   error: "must be a postgres:// or postgresql:// URL",
 });
+
+const price = z.number().min(0).max(MAX_PRICE_PER_MILLION_USD);
+
+/** `{"model": {"input": 3, "output": 15}}`: USD per million tokens. */
+const llmPrices = z
+  .string()
+  .transform((text, context) => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      context.addIssue({ code: "custom", message: "must be a JSON object" });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.record(z.string().min(1).max(128), z.strictObject({ input: price, output: price })))
+  .prefault("{}");
 
 const environment = z.object({
   DATABASE_URL: databaseUrl,
@@ -43,6 +60,8 @@ const environment = z.object({
   SPOOL_MAX_CONNECTIONS: integer(1, 1_000_000, 10_000),
   /** Worker streams one engine serves at once; each may poll the database. */
   SPOOL_MAX_WORKER_STREAMS: integer(1, 100_000, 1000),
+  /** Prices for ctx.llm steps by model; a model without one is recorded with no cost. */
+  SPOOL_LLM_PRICES: llmPrices,
   SPOOL_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).prefault("info"),
 });
 
@@ -62,6 +81,7 @@ export interface Config {
   readonly maxLeaseExpiries: number;
   readonly maxConnections: number;
   readonly maxWorkerStreams: number;
+  readonly llmPrices: LlmPrices;
   readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
 }
 
@@ -111,6 +131,7 @@ export function loadConfig(env: Environment): Config {
     maxLeaseExpiries: values.SPOOL_MAX_LEASE_EXPIRIES,
     maxConnections: values.SPOOL_MAX_CONNECTIONS,
     maxWorkerStreams: values.SPOOL_MAX_WORKER_STREAMS,
+    llmPrices: new Map(Object.entries(values.SPOOL_LLM_PRICES)),
     logLevel: values.SPOOL_LOG_LEVEL,
   };
 }

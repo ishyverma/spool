@@ -183,6 +183,14 @@ export declare type StepReport = Message<"spool.v1.StepReport"> & {
    * @generated from field: int32 duration_ms = 7;
    */
   durationMs: number;
+
+  /**
+   * Set for a model call (ctx.llm): the step is recorded as kind llm with its usage, and
+   * the engine prices it from its configured table.
+   *
+   * @generated from field: optional spool.v1.LlmUsage llm = 8;
+   */
+  llm?: LlmUsage | undefined;
 };
 
 /**
@@ -190,6 +198,36 @@ export declare type StepReport = Message<"spool.v1.StepReport"> & {
  * Use `create(StepReportSchema)` to create a new message.
  */
 export declare const StepReportSchema: GenMessage<StepReport>;
+
+/**
+ * @generated from message spool.v1.LlmUsage
+ */
+export declare type LlmUsage = Message<"spool.v1.LlmUsage"> & {
+  /**
+   * As the provider names it, such as "claude-sonnet-5-5"; at most 128 characters.
+   *
+   * @generated from field: string model = 1;
+   */
+  model: string;
+
+  /**
+   * From 0 to 100,000,000 each.
+   *
+   * @generated from field: int32 input_tokens = 2;
+   */
+  inputTokens: number;
+
+  /**
+   * @generated from field: int32 output_tokens = 3;
+   */
+  outputTokens: number;
+};
+
+/**
+ * Describes the message spool.v1.LlmUsage.
+ * Use `create(LlmUsageSchema)` to create a new message.
+ */
+export declare const LlmUsageSchema: GenMessage<LlmUsage>;
 
 /**
  * A step's function threw. Answered with an Ack once the failure is recorded and the task

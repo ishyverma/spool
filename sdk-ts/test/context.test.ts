@@ -533,3 +533,73 @@ describe("ctx.waitForEvent", () => {
     expect(waits).toEqual([]);
   });
 });
+
+describe("ctx.llm", () => {
+  it("returns the call's output and reports it with the model's usage", async () => {
+    const { ctx, recorded } = context([]);
+
+    const plan = await ctx.llm("plan", () =>
+      Promise.resolve({
+        output: { queries: ["a"] },
+        model: "claude-sonnet-5-5",
+        inputTokens: 1200,
+        outputTokens: 80,
+      }),
+    );
+
+    expect(plan).toEqual({ queries: ["a"] });
+    expect(recorded).toMatchObject([
+      {
+        seq: 0,
+        name: "plan",
+        output: { queries: ["a"] },
+        llm: { model: "claude-sonnet-5-5", inputTokens: 1200, outputTokens: 80 },
+      },
+    ]);
+  });
+
+  it("replays a recorded call from the journal without calling the model", async () => {
+    const { ctx, recorded } = context([{ seq: 0, name: "plan", output: "stored answer" }]);
+    const call = vi.fn(() => ({ output: "fresh", model: "m", inputTokens: 1, outputTokens: 1 }));
+
+    expect(await ctx.llm("plan", call)).toBe("stored answer");
+    expect(call).not.toHaveBeenCalled();
+    expect(recorded).toEqual([]);
+  });
+
+  it("offers the step's idempotency key to the call", async () => {
+    const { ctx } = context([]);
+    let key: string | undefined;
+    await ctx.llm("plan", () => {
+      key = ctx.idempotencyKey;
+      return { output: 1, model: "m", inputTokens: 0, outputTokens: 0 };
+    });
+    expect(key).toBe("run-1:0");
+  });
+
+  it.each([
+    ["no model", { output: 1, model: "", inputTokens: 1, outputTokens: 1 }],
+    ["a fractional token count", { output: 1, model: "m", inputTokens: 1.5, outputTokens: 1 }],
+    ["a negative token count", { output: 1, model: "m", inputTokens: 1, outputTokens: -1 }],
+  ])("fails the step for good when the call returns %s", async (_case, call) => {
+    const { ctx, recorded, failures } = context([]);
+
+    await expect(ctx.llm("plan", () => call)).rejects.toBeInstanceOf(StepFailedError);
+
+    expect(recorded).toEqual([]);
+    expect(failures).toMatchObject([{ seq: 0, name: "plan", retryable: false }]);
+  });
+
+  it("reports a call that threw as a retryable failure, with no usage", async () => {
+    const { ctx, recorded, failures } = context([]);
+
+    await expect(
+      ctx.llm("plan", () => Promise.reject(new Error("overloaded"))),
+    ).rejects.toBeInstanceOf(StepFailedError);
+
+    expect(recorded).toEqual([]);
+    expect(failures).toMatchObject([
+      { name: "plan", retryable: true, error: { message: "overloaded" } },
+    ]);
+  });
+});

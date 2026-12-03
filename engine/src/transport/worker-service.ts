@@ -31,6 +31,7 @@ import {
   valueAsJson,
 } from "./validation.js";
 import { MAX_STEP_ATTEMPTS, type RetryPolicy } from "../domain/retry.js";
+import { MAX_LLM_TOKENS, type LlmPrices } from "../domain/llm.js";
 import { MAX_SLEEP_MS } from "../domain/sleep.js";
 
 type Response = MessageInitShape<typeof ConnectResponseSchema>;
@@ -51,6 +52,8 @@ const helloSchema = z.object({
   pull: z.number().int().min(0),
 });
 
+const tokens = z.number().int().min(0).max(MAX_LLM_TOKENS);
+
 const stepSchema = z.object({
   taskId,
   attempt,
@@ -58,6 +61,7 @@ const stepSchema = z.object({
   name,
   output: payload,
   durationMs: z.number().int().min(0),
+  llm: z.object({ model: name, inputTokens: tokens, outputTokens: tokens }).optional(),
 });
 
 const sleepSchema = z.object({
@@ -115,6 +119,8 @@ export interface WorkerServiceDeps {
   readonly idleTimeoutMs: number;
   /** Streams this engine serves at once; each one may poll the database. */
   readonly maxWorkerStreams: number;
+  /** Prices ctx.llm steps. */
+  readonly llmPrices: LlmPrices;
 }
 
 function taskMessage(task: TaskAssignment): Response {
@@ -301,11 +307,11 @@ async function answer(
       const { requestId } = request.value;
       const context = { taskId: String(request.value.taskId), stepSeq: request.value.seq };
       try {
-        const step = parseOrThrow(stepSchema, {
+        const { llm, ...step } = parseOrThrow(stepSchema, {
           ...request.value,
           output: valueAsJson(request.value.output, "output"),
         });
-        const { recorded } = await session.reportStep(step);
+        const { recorded } = await session.reportStep(llm === undefined ? step : { ...step, llm });
         return { kind: { case: "ack", value: { requestId, recorded } } };
       } catch (error) {
         return failure(requestId, error, log.child(context), "StepReport");

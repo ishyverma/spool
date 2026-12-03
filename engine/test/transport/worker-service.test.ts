@@ -593,6 +593,42 @@ describe("step failures on the stream", () => {
   });
 });
 
+describe("model call steps on the stream", () => {
+  it.each([
+    ["an empty model", { model: "", inputTokens: 1, outputTokens: 1 }],
+    ["negative tokens", { model: "m", inputTokens: -1, outputTokens: 1 }],
+    ["more than 100,000,000 tokens", { model: "m", inputTokens: 1, outputTokens: 100_000_001 }],
+  ])("answers a step with %s with INVALID_ARGUMENT and records nothing", async (_case, llm) => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await trigger(queue, {});
+    const worker = connect({ queue, pull: 1 });
+    const task = await worker.next("task");
+    const requestId = 9999n;
+
+    worker.send({
+      kind: {
+        case: "step",
+        value: {
+          requestId,
+          taskId: task.taskId,
+          attempt: task.attempt,
+          seq: 0,
+          name: "plan",
+          output: json(1),
+          durationMs: 5,
+          llm,
+        },
+      },
+    });
+
+    expect(await worker.reply(requestId)).toMatchObject({
+      case: "failure",
+      value: { code: "INVALID_ARGUMENT" },
+    });
+    expect(await db.sql`SELECT 1 FROM steps WHERE run_id = ${runId}`).toHaveLength(0);
+  });
+});
+
 describe("sleeps on the stream", () => {
   it("parks the run, then hands it to the next pull with the sleep in its journal once it wakes", async () => {
     const queue = `q-${randomUUID()}`;

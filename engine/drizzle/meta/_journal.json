@@ -29,6 +29,13 @@
       "when": 1796280407503,
       "tag": "0003_event_waits",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796281208135,
+      "tag": "0004_llm_steps",
+      "breakpoints": true
     }
   ]
 }

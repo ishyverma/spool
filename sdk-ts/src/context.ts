@@ -37,7 +37,25 @@ export interface StepResult {
   readonly name: string;
   readonly output: JsonValue;
   readonly durationMs: number;
+  /** Set for a model call. */
+  readonly llm?: LlmUsage;
 }
+
+/** What a model call used, as the engine records it. */
+export interface LlmUsage {
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
+
+/** What a ctx.llm function returns: the answer to keep, and what producing it used. */
+export interface LlmCall<T> extends LlmUsage {
+  /** Stored as the step's output and returned by ctx.llm, now and on replay. */
+  readonly output: T;
+}
+
+/** The engine's bound on tokens per direction for one call. */
+export const MAX_LLM_TOKENS = 100_000_000;
 
 export interface SleepRequest {
   readonly seq: number;
@@ -122,6 +140,19 @@ export interface WorkflowContext {
    * do not catch that. Like steps, sleeps run one at a time and in the same order on every
    * replay.
    */
+  /**
+   * A step that calls a model: `fn` makes the call and returns its answer as `output` with
+   * the model's name and the tokens it used. Recorded like ctx.step (run once, replayed
+   * from the journal, retried on failure, with ctx.idempotencyKey available) and also as a
+   * model call, so the engine keeps the model, tokens, latency and cost (from its price
+   * table) for the run's timeline and metrics. A replay returns the stored output without
+   * calling the model, so a recorded call is never paid for twice.
+   */
+  llm<T>(
+    name: string,
+    fn: () => LlmCall<T> | Promise<LlmCall<T>>,
+    options?: StepOptions,
+  ): Promise<T>;
   sleep(duration: Duration): Promise<void>;
   /**
    * Pauses the run until an event named `event` arrives whose payload contains `match`
@@ -201,6 +232,44 @@ export class RunContext implements WorkflowContext {
   }
 
   async step<T>(name: string, fn: () => T | Promise<T>, options: StepOptions = {}): Promise<T> {
+    // The caller declares T; the SDK cannot check stored JSON against it.
+    return (await this.#runStep(
+      name,
+      "ctx.step",
+      async () => ({ value: await fn() }),
+      options,
+    )) as T;
+  }
+
+  async llm<T>(
+    name: string,
+    fn: () => LlmCall<T> | Promise<LlmCall<T>>,
+    options: StepOptions = {},
+  ): Promise<T> {
+    const output = await this.#runStep(
+      name,
+      "ctx.llm",
+      async () => {
+        const call = await fn();
+        return { value: call.output, llm: checkUsage(call, name) };
+      },
+      options,
+    );
+    // As for step: T is the caller's declaration of the stored output.
+    return output as T;
+  }
+
+  /**
+   * One step at the next position: replayed from the journal when recorded, otherwise run,
+   * stored as JSON and reported, with its usage when it was a model call. A failure is
+   * reported and stops the run.
+   */
+  async #runStep(
+    name: string,
+    what: string,
+    fn: () => Promise<{ readonly value: unknown; readonly llm?: LlmUsage }>,
+    options: StepOptions,
+  ): Promise<JsonValue> {
     const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > MAX_ATTEMPTS) {
       throw new RangeError(`maxAttempts must be an integer from 1 to ${String(MAX_ATTEMPTS)}`);
@@ -209,7 +278,7 @@ export class RunContext implements WorkflowContext {
       // Concurrent steps would take positions in whatever order they were called and
       // report in whatever order they finished, so replays could not match them up.
       throw new Error(
-        `ctx.step("${name}") was called while another step was running; await each step before starting the next`,
+        `${what}("${name}") was called while another step was running; await each step before starting the next`,
       );
     }
     this.#stepRunning = true;
@@ -221,15 +290,17 @@ export class RunContext implements WorkflowContext {
       if (recorded !== undefined) {
         if (recorded.name !== name) throw StepMismatchError.at(seq, recorded.name, name);
         this.#nextSeq += 1;
-        // The caller declares T; the SDK cannot check stored JSON against it (see step()).
-        return recorded.output as T;
+        return recorded.output;
       }
 
       const started = performance.now();
       let output: JsonValue;
+      let llm: LlmUsage | undefined;
       try {
         this.#executingSeq = seq;
-        output = toStoredJson(await fn(), `the output of step "${name}"`);
+        const result = await fn();
+        output = toStoredJson(result.value, `the output of step "${name}"`);
+        llm = result.llm;
       } catch (error) {
         // Stopped for another reason while fn ran: that reason wins, and nothing is reported.
         this.signal.throwIfAborted();
@@ -249,10 +320,16 @@ export class RunContext implements WorkflowContext {
       const durationMs = Math.round(performance.now() - started);
       // The lease may have been lost while fn ran; the engine would reject the report.
       this.signal.throwIfAborted();
-      await this.#options.record({ seq, name, output, durationMs });
+      await this.#options.record({
+        seq,
+        name,
+        output,
+        durationMs,
+        ...(llm === undefined ? {} : { llm }),
+      });
       this.#nextSeq += 1;
-      // As above: the JSON form of what fn returned, which is what a replay returns.
-      return output as T;
+      // The JSON form of what fn returned, which is what a replay returns.
+      return output;
     } finally {
       this.#stepRunning = false;
       this.#executingSeq = undefined;
@@ -344,4 +421,31 @@ export function describe(error: unknown): { type: string; message: string } {
 /** Postgres text cannot hold NUL or unpaired surrogates; the engine rejects both. */
 function storable(text: string, max: number): string {
   return text.replaceAll("\0", "").toWellFormed().slice(0, max).toWellFormed();
+}
+
+/** A token count the engine accepts. */
+function isTokenCount(value: unknown): boolean {
+  return (
+    typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_LLM_TOKENS
+  );
+}
+
+/**
+ * The usage a ctx.llm function returned, checked before anything is reported. A bad one is
+ * a bug in the function (a missing count, a wrong field), which running it again would not
+ * fix, so it fails the step for good.
+ */
+function checkUsage(call: LlmUsage, step: string): LlmUsage {
+  const { model, inputTokens, outputTokens } = call;
+  if (typeof model !== "string" || model.length === 0 || model.length > 128) {
+    throw new NonRetryableError(
+      `ctx.llm("${step}") must return the model name (1 to 128 characters)`,
+    );
+  }
+  if (!isTokenCount(inputTokens) || !isTokenCount(outputTokens)) {
+    throw new NonRetryableError(
+      `ctx.llm("${step}") must return inputTokens and outputTokens as whole numbers from 0 to ${String(MAX_LLM_TOKENS)}`,
+    );
+  }
+  return { model, inputTokens, outputTokens };
 }

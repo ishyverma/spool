@@ -3,6 +3,7 @@ import { createConnectTransport, createGrpcTransport } from "@connectrpc/connect
 import { RunService } from "@spool/proto/spool/v1/runs_pb";
 import { pino, type Logger } from "pino";
 import type { Sql } from "postgres";
+import type { LlmPrices } from "../../src/domain/llm.js";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import { startServer, type RunningServer } from "../../src/transport/server.js";
@@ -28,6 +29,7 @@ export interface TestServerOptions {
   readonly idleTimeoutMs?: number;
   readonly maxConnections?: number;
   readonly maxWorkerStreams?: number;
+  readonly llmPrices?: LlmPrices;
   /** Defaults to a free port; a fixed one lets a test restart the engine at the same address. */
   readonly port?: number;
 }
@@ -51,6 +53,7 @@ export function startTestServer(
     port: options.port ?? 0,
     maxConnections: options.maxConnections ?? 10_000,
     maxWorkerStreams: options.maxWorkerStreams ?? 1000,
+    llmPrices: options.llmPrices ?? new Map(),
     ...(options.drainTimeoutMs === undefined ? {} : { drainTimeoutMs: options.drainTimeoutMs }),
     ...(options.protocolDetectTimeoutMs === undefined
       ? {}

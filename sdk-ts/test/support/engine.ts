@@ -2,6 +2,7 @@ import type { JsonValue } from "@bufbuild/protobuf";
 import { createTestDatabase, type TestDatabase } from "../../../engine/test/support/database.js";
 import { runClient, startTestServer, transport } from "../../../engine/test/support/server.js";
 import { json } from "../../../engine/test/support/stream-worker.js";
+import type { LlmPrices } from "../../../engine/src/domain/llm.js";
 import type { RunningServer } from "../../../engine/src/transport/server.js";
 import type { Logger } from "../../src/logger.js";
 import { Worker, type WorkerOptions } from "../../src/worker.js";
@@ -19,18 +20,25 @@ export class TestEngine {
     readonly leaseMs: number,
     readonly drainTimeoutMs: number,
     readonly idleTimeoutMs: number | undefined,
+    readonly llmPrices: LlmPrices,
   ) {}
 
   /** `drainTimeoutMs`: how long a stop waits for requests in progress before cutting them. */
   static async start(
     db: TestDatabase,
-    options: { leaseMs?: number; drainTimeoutMs?: number; idleTimeoutMs?: number } = {},
+    options: {
+      leaseMs?: number;
+      drainTimeoutMs?: number;
+      idleTimeoutMs?: number;
+      llmPrices?: LlmPrices;
+    } = {},
   ): Promise<TestEngine> {
     const engine = new TestEngine(
       db,
       options.leaseMs ?? 30_000,
       options.drainTimeoutMs ?? 5000,
       options.idleTimeoutMs,
+      options.llmPrices ?? new Map(),
     );
     await engine.restart();
     return engine;
@@ -59,6 +67,7 @@ export class TestEngine {
       port: this.#port,
       drainTimeoutMs: this.drainTimeoutMs,
       ...(this.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: this.idleTimeoutMs }),
+      llmPrices: this.llmPrices,
     });
     this.#port = Number(new URL(this.#server.url).port);
   }

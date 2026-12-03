@@ -59,6 +59,28 @@ await ctx.step("charge", () =>
 
 `ctx.idempotencyKey` is `${runId}:${position}` and can only be read inside a step function.
 
+## Model calls
+
+Wrap a call to a model in `ctx.llm` and return its answer with the model's name and token counts. It is a step (run once, replayed from the journal, retried on failure), and the engine also records the model, tokens, latency and cost, priced from its `SPOOL_LLM_PRICES` table:
+
+```ts
+const plan = await ctx.llm("plan", async () => {
+  const message = await anthropic.messages.create({
+    model: "claude-sonnet-5-5",
+    max_tokens: 1024,
+    messages: [{ role: "user", content: `Plan research on ${input.topic}` }],
+  });
+  return {
+    output: message.content,
+    model: message.model,
+    inputTokens: message.usage.input_tokens,
+    outputTokens: message.usage.output_tokens,
+  };
+});
+```
+
+A replay returns the stored answer without calling the model again, so a recorded call is never paid for twice. A call that throws is retried like any step and records no usage; usage that is not a model name and two whole token counts fails the step for good, because it is a bug in the function.
+
 ## Sleeping and waiting for events
 
 A run can pause for minutes or months without holding a worker, a lease or a connection:

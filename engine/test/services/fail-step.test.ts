@@ -155,7 +155,7 @@ describe("failStep", () => {
     await failStep(deps(), failure(task));
     const again = await claimNow(queue);
     await reportStep(
-      { sql: db.sql, metrics: createMetrics(), leaseMs: LEASE_MS },
+      { sql: db.sql, metrics: createMetrics(), leaseMs: LEASE_MS, llmPrices: new Map() },
       {
         taskId: again.taskId,
         workerId: "worker-1",
@@ -241,7 +241,7 @@ describe("failStep", () => {
   it("rejects a failure for any step but the next one", async () => {
     const { runId, task } = await claimedRun();
     await reportStep(
-      { sql: db.sql, metrics: createMetrics(), leaseMs: LEASE_MS },
+      { sql: db.sql, metrics: createMetrics(), leaseMs: LEASE_MS, llmPrices: new Map() },
       {
         taskId: task.taskId,
         workerId: "worker-1",
@@ -280,7 +280,7 @@ describe("failStep", () => {
       const { runId, task } = await claimedRun();
       const [report, failed] = await Promise.allSettled([
         reportStep(
-          { sql: db.sql, metrics: createMetrics(), leaseMs: LEASE_MS },
+          { sql: db.sql, metrics: createMetrics(), leaseMs: LEASE_MS, llmPrices: new Map() },
           {
             taskId: task.taskId,
             workerId: "worker-1",

@@ -12,6 +12,7 @@ import { failStep, type FailStepOutcome } from "./fail-step.js";
 import { reportStep } from "./report-step.js";
 import { sleepRun } from "./sleep-run.js";
 import { waitForEvent, type WaitOutcome } from "./wait-for-event.js";
+import type { LlmPrices, LlmUsage } from "../domain/llm.js";
 import type { RetryPolicy } from "../domain/retry.js";
 import type { StepError } from "../store/steps.js";
 
@@ -33,6 +34,8 @@ export interface WorkerSessionDeps {
   readonly pollIntervalMs: number;
   /** When a failed step runs again. */
   readonly retry: RetryPolicy;
+  /** Prices ctx.llm steps. */
+  readonly llmPrices: LlmPrices;
 }
 
 export interface LeaseRef {
@@ -45,6 +48,7 @@ export interface StepReport extends LeaseRef {
   readonly name: string;
   readonly output: JsonValue;
   readonly durationMs: number;
+  readonly llm?: LlmUsage;
 }
 
 export interface StepFailureReport extends LeaseRef {

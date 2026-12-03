@@ -454,6 +454,7 @@ export class Worker {
               name: step.name,
               output: fromJson(ValueSchema, step.output),
               durationMs: step.durationMs,
+              ...(step.llm === undefined ? {} : { llm: step.llm }),
             },
           }),
           signal,

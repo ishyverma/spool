@@ -9,8 +9,15 @@ export interface JournalEntry {
   readonly output: JsonValue;
 }
 
-/** Kinds of step; `llm` arrives with its milestone. */
-export type StepKind = "run" | "sleep" | "wait_event";
+export type StepKind = "run" | "sleep" | "wait_event" | "llm";
+
+/** What a model call used and cost; cost is absent when the model has no price. */
+export interface LlmRecord {
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly costUsd: number | undefined;
+}
 
 export interface NewStep {
   readonly runId: string;
@@ -19,6 +26,8 @@ export interface NewStep {
   readonly name: string;
   readonly output: JsonValue;
   readonly durationMs: number;
+  /** Set for kind `llm`. */
+  readonly llm?: LlmRecord;
 }
 
 /**
@@ -47,10 +56,13 @@ export async function journalPosition(
  * the primary key would reject one if it did.
  */
 export async function insertStep(tx: Queryable, step: NewStep): Promise<void> {
+  const { llm } = step;
   await tx`
-    INSERT INTO steps (run_id, seq, name, kind, status, output, attempts, started_at, finished_at)
+    INSERT INTO steps (run_id, seq, name, kind, status, output, attempts, model, tokens_in,
+                       tokens_out, cost_usd, started_at, finished_at)
     VALUES (${step.runId}, ${step.seq}, ${step.name}, ${step.kind}, 'succeeded',
-            ${jsonb(step.output)}::text::jsonb, 1,
+            ${jsonb(step.output)}::text::jsonb, 1, ${llm?.model ?? null}, ${llm?.inputTokens ?? null},
+            ${llm?.outputTokens ?? null}, ${llm?.costUsd ?? null}::numeric,
             now() - make_interval(secs => ${step.durationMs / 1000}), now())`;
 }
 
