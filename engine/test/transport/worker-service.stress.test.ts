@@ -35,8 +35,10 @@ type Task = ReturnType<StreamWorker["tasks"]>[number];
 /**
  * Six worker processes, each a stream with three slots, run five-step runs the way the
  * SDK will: replay the journal, run the remaining steps, complete, pull one more. Two of
- * them die mid-run now and then (the connection drops between steps) and come back as a
- * new connection; their abandoned leases expire and the reaper hands the runs on.
+ * them die mid-run on every second task they take (the connection drops after one new
+ * step) and come back as a new connection; their abandoned leases expire and the reaper
+ * hands the runs on. The deaths follow a fixed rule, not chance, so every run of the test
+ * exercises the dangerous paths it asserts on.
  */
 async function runFleet(sql: postgres.Sql, queue: string) {
   const server = await startTestServer(db, { sql, leaseMs: 400, pollIntervalMs: 5 });
@@ -67,11 +69,16 @@ async function runFleet(sql: postgres.Sql, queue: string) {
     }
   }
 
-  async function runTask(worker: StreamWorker, task: Task, flaky: boolean): Promise<"died" | "ok"> {
+  /** `dieBefore`: the step at which the connection drops, leaving the run half done. */
+  async function runTask(
+    worker: StreamWorker,
+    task: Task,
+    dieBefore: number | undefined,
+  ): Promise<"died" | "ok"> {
     journals.push(task.journal.map((e) => e.name));
     const lease = { taskId: task.taskId, attempt: task.attempt };
     for (let seq = task.journal.length; seq < STEPS; seq++) {
-      if (flaky && Math.random() < 0.08) return "died";
+      if (seq === dieBefore) return "died";
       executions.push({ runId: task.runId, seq, attempt: task.attempt });
       const reply = await settle(() =>
         worker.report({
@@ -88,6 +95,7 @@ async function runFleet(sql: postgres.Sql, queue: string) {
   }
 
   async function workerProcess(id: string, flaky: boolean): Promise<void> {
+    let taken = 0;
     while (!finished) {
       const worker = new StreamWorker(transport(server.url), {
         workerId: `${id}-${randomUUID()}`,
@@ -108,7 +116,10 @@ async function runFleet(sql: postgres.Sql, queue: string) {
           }
           state.inFlight++;
           if (state.inFlight > SLOTS) overPulled.push(id);
-          const outcome = await runTask(worker, task, flaky);
+          taken++;
+          // After one new step, so the run is left with a partial journal for the next worker.
+          const dieBefore = flaky && taken % 2 === 0 ? task.journal.length + 1 : undefined;
+          const outcome = await runTask(worker, task, dieBefore);
           state.inFlight--;
           // A pull after another slot died is harmless: that stream is about to be dropped.
           if (outcome === "died") state.died = true;
