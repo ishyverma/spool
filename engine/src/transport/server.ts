@@ -13,6 +13,7 @@ import { registerRunService } from "./run-service.js";
 import { MAX_PAYLOAD_BYTES } from "./validation.js";
 import { registerWorkerService } from "./worker-service.js";
 import type { LlmPrices } from "../domain/llm.js";
+import type { Wakeups } from "../services/wakeups.js";
 import type { RetryPolicy } from "../domain/retry.js";
 
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
@@ -55,6 +56,8 @@ export interface ServerOptions {
   readonly llmPrices: LlmPrices;
   /** Step reports per transaction, and transactions in progress at once. */
   readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
+  /** Where idle worker streams wait for work; fed by the engine's LISTEN connection. */
+  readonly wakeups: Wakeups;
 }
 
 export interface RunningServer {
@@ -94,6 +97,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         maxWorkerStreams: options.maxWorkerStreams,
         llmPrices: options.llmPrices,
         groupCommit: options.groupCommit,
+        wakeups: options.wakeups,
       });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.

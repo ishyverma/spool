@@ -3,7 +3,9 @@ import postgres from "postgres";
 import type { Config } from "./config.js";
 import { startQueueDepthMonitor } from "./loops/queue-depth.js";
 import { startReaper } from "./loops/reaper.js";
+import { startTaskListener } from "./loops/listener.js";
 import { startWaker } from "./loops/waker.js";
+import { Wakeups } from "./services/wakeups.js";
 import { createMetrics } from "./observability/metrics.js";
 import { AdmissionControl } from "./services/admission.js";
 import { applyMigrations } from "./store/migrate.js";
@@ -46,21 +48,27 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
     });
     // Every replica wakes sleepers too; SKIP LOCKED keeps them from waking a run twice.
     const waker = startWaker({ sql, intervalMs: config.wakerIntervalMs, metrics, logger });
+    const wakeups = new Wakeups();
+    let listener: Awaited<ReturnType<typeof startTaskListener>> | undefined;
     try {
+      listener = await startTaskListener({ databaseUrl: config.databaseUrl, wakeups, logger });
       const server = await startServer({
         ...config,
         sql,
         logger,
         admission,
         metrics,
+        wakeups,
         stopping: stopping.signal,
       });
+      const listening = listener;
       return {
         url: server.url,
         async stop() {
           // Worker streams stop claiming and end; then requests drain, then the loops stop.
           stopping.abort();
           await server.close();
+          await listening.stop();
           await reaper.stop();
           await waker.stop();
           await monitor.stop();
@@ -68,6 +76,7 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
         },
       };
     } catch (error) {
+      await listener?.stop();
       await reaper.stop();
       await waker.stop();
       await monitor.stop();
