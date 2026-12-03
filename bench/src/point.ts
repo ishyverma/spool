@@ -5,6 +5,7 @@ import { cpuPercent, cpuSeconds, sampleContainerCpu } from "./cpu.js";
 import { createBenchDatabase } from "./database.js";
 import { generateLoad, type LoadResult } from "./load.js";
 import { measure, type Measurements } from "./measure.js";
+import { startSampler, type Sample } from "./sampler.js";
 import { BENCH_WORKFLOW } from "./workload.js";
 
 // The same from src/ (tests) and dist/ (make bench): both sit one level below the package.
@@ -30,6 +31,8 @@ export interface PointConfig {
   readonly drainTimeoutMs: number;
   /** Extra engine settings, such as SPOOL_DB_POOL_SIZE. */
   readonly engineEnv: Readonly<Record<string, string>>;
+  /** How often to sample the database during the load (the soak); null for no samples. */
+  readonly sampleEveryMs: number | null;
   /** The Docker container running Postgres, to sample its CPU; null if not in Docker. */
   readonly pgContainer: string | null;
 }
@@ -48,6 +51,8 @@ export interface PointResult extends Measurements {
     readonly postgres: number | null;
   };
   readonly engineErrors: number;
+  /** The database over time, when sampling was asked for. */
+  readonly samples: readonly Sample[];
 }
 
 function isReady(line: unknown): line is { event: "ready" } {
@@ -92,6 +97,8 @@ export async function runPoint(config: PointConfig): Promise<PointResult> {
     const pids = [...enginePids, ...workerPids];
     const pgCpu = config.pgContainer === null ? null : sampleContainerCpu(config.pgContainer);
     const cpuBefore = await cpuSeconds(pids);
+    const sampler =
+      config.sampleEveryMs === null ? null : startSampler(db.sql, config.sampleEveryMs);
     const started = performance.now();
     const load = await generateLoad({
       targets: engines.map((engine) => ({ url: engine.url, apiKey: engine.apiKey })),
@@ -103,6 +110,7 @@ export async function runPoint(config: PointConfig): Promise<PointResult> {
       maxInFlight: 512,
     });
     const wallSeconds = (performance.now() - started) / 1000;
+    const samples = sampler === null ? [] : await sampler.stop();
     const cpuAfter = await cpuSeconds(pids);
     const postgres = pgCpu === null ? null : await pgCpu.stop();
 
@@ -137,6 +145,7 @@ export async function runPoint(config: PointConfig): Promise<PointResult> {
         postgres,
       },
       engineErrors: engines.reduce((sum, engine) => sum + engineErrors(engine).length, 0),
+      samples,
     };
   } finally {
     for (const process of processes) process.signal("SIGKILL");

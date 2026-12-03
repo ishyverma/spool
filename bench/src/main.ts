@@ -1,8 +1,15 @@
 import postgres from "postgres";
 import { serverSettings } from "./database.js";
-import type { PointResult } from "./point.js";
-import { collectMeta, writeResults } from "./report.js";
-import { latency, throughput, type ScenarioOptions, type ThroughputResult } from "./scenarios.js";
+import { runPoint, type PointResult } from "./point.js";
+import { collectMeta, writeResults, writeSamples } from "./report.js";
+import { throughputDrift } from "./sampler.js";
+import {
+  latency,
+  overloadReason,
+  throughput,
+  type ScenarioOptions,
+  type ThroughputResult,
+} from "./scenarios.js";
 
 /**
  * `make bench SCENARIO=throughput|latency`. Runs against DATABASE_URL's server, creating
@@ -32,9 +39,12 @@ const adminUrl = process.env.DATABASE_URL;
 if (
   adminUrl === undefined ||
   adminUrl === "" ||
-  (scenario !== "throughput" && scenario !== "latency" && scenario !== "scale-out")
+  (scenario !== "throughput" &&
+    scenario !== "latency" &&
+    scenario !== "scale-out" &&
+    scenario !== "soak")
 ) {
-  console.error("usage: DATABASE_URL=… main.js throughput|latency|scale-out");
+  console.error("usage: DATABASE_URL=… main.js throughput|latency|scale-out|soak");
   process.exit(2);
 }
 
@@ -72,6 +82,7 @@ const options: ScenarioOptions = {
     concurrency: settings.concurrency,
     drainTimeoutMs: settings.drainTimeoutMs,
     engineEnv: { SPOOL_DB_POOL_SIZE: String(settings.dbPoolSize) },
+    sampleEveryMs: null,
     pgContainer,
   },
 };
@@ -110,7 +121,7 @@ async function save(
   points: readonly PointResult[],
   headline: string,
   overrides: Readonly<Record<string, number>> = {},
-): Promise<void> {
+): Promise<string> {
   const meta = await collectMeta(
     name,
     pgSettings,
@@ -128,6 +139,7 @@ async function save(
   );
   log(`results in ${directory}`);
   logLines.length = 0;
+  return directory;
 }
 
 if (scenario === "throughput") {
@@ -139,6 +151,20 @@ if (scenario === "throughput") {
     throw new Error("the latency scenario needs BENCH_MAX_STEPS_PER_SEC from a throughput run");
   const points = await latency(max, [0.25, 0.5, 0.75], options);
   await save("latency", points, `latency at 25/50/75% of ${String(max)} steps/s`);
+} else if (scenario === "soak") {
+  // PRD soak: one long point at a steady load, sampled over time, to see whether anything decays.
+  const rate = number("BENCH_SOAK_RUNS_PER_SEC", 0);
+  if (rate === 0) throw new Error("the soak scenario needs BENCH_SOAK_RUNS_PER_SEC");
+  const sampleEveryMs = number("BENCH_SAMPLE_EVERY_MS", 30_000);
+  const point = await runPoint({ ...options.point, ratePerSec: rate, sampleEveryMs });
+  const drift = throughputDrift(point.samples);
+  const overload = overloadReason(point, options.point.durationMs);
+  const headline =
+    `${point.stepsPerSec.toFixed(0)} steps/s for ${(settings.durationMs / 60_000).toFixed(0)} min, ` +
+    `throughput drift ${Number.isNaN(drift) ? "unknown" : `${(drift * 100).toFixed(1)}%`}` +
+    (overload === null ? "; kept up throughout" : `; did not keep up: ${overload}`);
+  const directory = await save("soak", [point], headline, { ratePerSec: rate, sampleEveryMs });
+  await writeSamples(directory, point.samples);
 } else {
   // PRD scale-out: the throughput ramp at each engine count, one result per count.
   const sustained: string[] = [];
