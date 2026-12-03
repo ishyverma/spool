@@ -18,6 +18,7 @@ describe("loadConfig", () => {
   it("applies defaults to a minimal environment", () => {
     expect(loadConfig(valid)).toEqual({
       databaseUrl: valid.DATABASE_URL,
+      directDatabaseUrl: valid.DATABASE_URL,
       apiKey: KEY,
       host: "127.0.0.1",
       port: 7070,
@@ -81,6 +82,18 @@ describe("loadConfig", () => {
     });
   });
 
+  it("uses a separate direct URL for sessions when one is given", () => {
+    const config = loadConfig({
+      ...valid,
+      DATABASE_URL: "postgres://spool@pgbouncer:6432/spool",
+      SPOOL_DIRECT_DATABASE_URL: "postgres://spool@postgres:5432/spool",
+    });
+    expect(config).toMatchObject({
+      databaseUrl: "postgres://spool@pgbouncer:6432/spool",
+      directDatabaseUrl: "postgres://spool@postgres:5432/spool",
+    });
+  });
+
   it("accepts the postgresql:// scheme", () => {
     expect(loadConfig({ ...valid, DATABASE_URL: "postgresql://localhost/spool" }).databaseUrl).toBe(
       "postgresql://localhost/spool",
@@ -92,6 +105,7 @@ describe("loadConfig", () => {
     ["DATABASE_URL", { DATABASE_URL: "" }],
     ["DATABASE_URL", { DATABASE_URL: "localhost:5432" }],
     ["DATABASE_URL", { DATABASE_URL: "mysql://localhost/spool" }],
+    ["SPOOL_DIRECT_DATABASE_URL", { SPOOL_DIRECT_DATABASE_URL: "mysql://localhost/spool" }],
     ["SPOOL_API_KEY", { SPOOL_API_KEY: undefined }],
     ["SPOOL_API_KEY", { SPOOL_API_KEY: "k".repeat(31) }],
     ["SPOOL_PORT", { SPOOL_PORT: "" }],

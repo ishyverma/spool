@@ -56,9 +56,11 @@
 
 - M6 step 4: batched heartbeats, decided rather than built (D96). Heartbeats are already batched per worker: one per interval names all the worker's leases and one statement renews them. Cross-worker batching would save about 100 small statements a second at 1,000 workers on the default lease, with no measured cost to remove, so it was left out; `GroupCommit` is ready if a measurement ever calls for it.
 
+- M6 step 5, first half: engines behind PgBouncer (D97). `SPOOL_DIRECT_DATABASE_URL` takes migrations and LISTEN off the pooler; Compose's `cluster` profile runs PgBouncer and three engines (`make cluster`). Proven by the built engine running a workflow through PgBouncer in transaction mode (failing when LISTEN goes through the pooler), and by hand on the cluster: a run triggered on engine 1, slept and finished by a worker on engine 2.
+
 ## Next
 
-- M6 step 5: several engines behind PgBouncer, and the scale-out benchmark (PRD stage 2). The engine takes `SPOOL_DIRECT_DATABASE_URL` for what needs a session (migrations' advisory lock, LISTEN), so `DATABASE_URL` can point at PgBouncer in transaction mode; Compose gains a `cluster` profile with PgBouncer and three engines; the harness runs N engines with workers and triggers spread across them, and a `scale-out` scenario ramps 1, 2 and 4 engines. Proof: the engine works through PgBouncer in a test (claims, step reports, wake-ups); the scale-out result names what limits each count.
+- M6 step 5, second half: the scale-out benchmark. The harness runs N engines on the same database, with worker processes and triggers spread across them, and a `scale-out` scenario ramps 1, 2 and 4 engines, reporting each count's highest sustained load and what limits it on this 8-core laptop.
 
 ## Not verified
 

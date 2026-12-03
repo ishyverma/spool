@@ -5,7 +5,7 @@ SCENARIO ?= throughput
 
 COMPOSE = docker compose -f deploy/compose.yaml
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello cluster
 
 install:
 	pnpm install --frozen-lockfile
@@ -86,3 +86,8 @@ quickstart:
 hello:
 	pnpm -r run build
 	pnpm --filter @spool/example-hello start
+
+# Three engines behind PgBouncer (ports 7071-7073), sharing make up's Postgres volume.
+# Needs SPOOL_API_KEY in the environment.
+cluster:
+	$(COMPOSE) --profile cluster up -d --build --wait
