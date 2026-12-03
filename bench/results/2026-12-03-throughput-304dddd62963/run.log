@@ -1,0 +1,22 @@
+10:20:59  10 runs/s (#1): 101 steps/s, p99 start 259.6 ms, p99 step ack 13.7 ms, engine CPU 14%
+10:21:12  10 runs/s (#2): 98 steps/s, p99 start 254.8 ms, p99 step ack 12.5 ms, engine CPU 14%
+10:21:24  10 runs/s (#3): 98 steps/s, p99 start 261.5 ms, p99 step ack 12.3 ms, engine CPU 14%
+10:21:36  25 runs/s (#1): 245 steps/s, p99 start 256.2 ms, p99 step ack 16.2 ms, engine CPU 22%
+10:21:48  25 runs/s (#2): 245 steps/s, p99 start 259.3 ms, p99 step ack 16.6 ms, engine CPU 23%
+10:22:01  25 runs/s (#3): 245 steps/s, p99 start 263.4 ms, p99 step ack 17.0 ms, engine CPU 22%
+10:22:13  50 runs/s (#1): 492 steps/s, p99 start 199.8 ms, p99 step ack 10.3 ms, engine CPU 30%
+10:22:25  50 runs/s (#2): 493 steps/s, p99 start 199.8 ms, p99 step ack 10.8 ms, engine CPU 30%
+10:22:37  50 runs/s (#3): 493 steps/s, p99 start 197.9 ms, p99 step ack 10.1 ms, engine CPU 30%
+10:22:50  100 runs/s (#1): 993 steps/s, p99 start 202.1 ms, p99 step ack 30.8 ms, engine CPU 41%
+10:23:02  100 runs/s (#2): 928 steps/s, p99 start 621.9 ms, p99 step ack 124.0 ms, engine CPU 41%
+10:23:14  100 runs/s (#3): 994 steps/s, p99 start 142.6 ms, p99 step ack 21.6 ms, engine CPU 40%
+10:23:27  150 runs/s (#1): 1492 steps/s, p99 start 172.4 ms, p99 step ack 20.2 ms, engine CPU 46%
+10:23:39  150 runs/s (#2): 1491 steps/s, p99 start 81.6 ms, p99 step ack 9.0 ms, engine CPU 49%
+10:23:51  150 runs/s (#3): 1494 steps/s, p99 start 81.6 ms, p99 step ack 8.9 ms, engine CPU 49%
+10:24:03  200 runs/s (#1): 1919 steps/s, p99 start 505.4 ms, p99 step ack 120.2 ms, engine CPU 54%
+10:24:16  200 runs/s (#2): 1987 steps/s, p99 start 141.6 ms, p99 step ack 28.1 ms, engine CPU 49%
+10:24:28  200 runs/s (#3): 1946 steps/s, p99 start 94.9 ms, p99 step ack 42.9 ms, engine CPU 51%
+10:24:44  300 runs/s (#1): 1946 steps/s, p99 start 4913.7 ms, p99 step ack 295.0 ms, engine CPU 53%
+10:25:01  300 runs/s (#2): 1851 steps/s, p99 start 5736.6 ms, p99 step ack 154.9 ms, engine CPU 57%
+10:25:16  300 runs/s (#3): 2095 steps/s, p99 start 3828.9 ms, p99 step ack 116.7 ms, engine CPU 52%
+10:25:16  over capacity at 300 runs/s: backlog took 5309 ms to clear after the load stopped (allowed 1000 ms)

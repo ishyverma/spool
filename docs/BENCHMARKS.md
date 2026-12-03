@@ -55,11 +55,24 @@ Turning off the wait for each commit's WAL flush made the load sustainable, and 
 
 The two diagnostic folders are labelled `-dirty` by a bug since fixed (`e12643f`): the check counted the untracked result files of the baseline run. The code that ran was commit `96ab196` unchanged.
 
+## M6: one change at a time
+
+Same machine, setup and knobs as the baseline; each row is one change, measured on its own commit. "Sustained" is the highest load the engine kept up with; latency is at 50% of that row's maximum.
+
+| Change                                  | Commit    | Sustained steps/s | Start p50 / p99 at 50% | Step ack p50 / p99 at 50% | Next limit                                                                                                        | Results                                                                                                                          |
+| --------------------------------------- | --------- | ----------------: | ---------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Baseline (M5)                           | `96ab196` |               484 | 141 / 255 ms           | 12.1 / 36.6 ms            | one request at a time per worker stream                                                                           | [throughput](../bench/results/2026-12-03-throughput-96ab1969d8a3/), [latency](../bench/results/2026-12-03-latency-e12643f842a5/) |
+| Answer a stream's requests concurrently | `304dddd` |  **1,946** (4.0×) | 45 / 102 ms            | 4.6 / 9.4 ms              | per-step statements and commits through a 10-connection pool (Postgres 113% of a core at the plateau, engine 53%) | [throughput](../bench/results/2026-12-03-throughput-304dddd62963/), [latency](../bench/results/2026-12-03-latency-304dddd62963/) |
+
+### Answering a stream's requests concurrently
+
+The baseline's diagnosis named commit latency, because `synchronous_commit=off` made the failing load sustainable. Measuring the next change showed why that was only half the story: the engine answered each worker stream's requests one at a time, so four workers meant at most four step transactions in progress, and anything that shortened each transaction, such as not waiting for its flush, raised the ceiling. Answering requests as each finishes removed that cap: 1,946 steps/s sustained, with p99 enqueue-to-start inside the 100 ms target at that load (95 ms). At 3,000 offered the engine plateaued at the same rate with Postgres at 113% of one core and the engine at 53%: each step is still about five statements and a commit, through ten pooled connections. That is what group commit addresses next.
+
 ## Against the PRD targets
 
 | PRD target                                              | Baseline                                                                            | Status                                                                 |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| ≥ 2,000 steps/s on one Postgres node                    | 484 steps/s (laptop, Docker)                                                        | Not met. Bound by per-step commits (above); M6                         |
+| ≥ 2,000 steps/s on one Postgres node                    | 484 steps/s at M5; 1,946 after M6 step 1 (laptop, Docker)                           | Close; see the M6 table                                                |
 | Enqueue-to-start p50 < 10 ms, p99 < 50 ms at 50% load   | p50 141 ms, p99 255 ms at 240 steps/s                                               | Not met. Bound by the 250 ms poll; LISTEN/NOTIFY wake-ups are M6 (D58) |
 | Recovery after worker `kill -9` < lease + 1 s           | under 5 s with a 1 s lease in the kill demo, asserted in CI                         | Not benchmarked here                                                   |
 | 0 lost steps and 0 duplicate effects across 1,000 kills | 6–7 kills per CI run with 0 violations; `make chaos-long` (1,000 kills) not yet run | Not yet measured at 1,000                                              |
