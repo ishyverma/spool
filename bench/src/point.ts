@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { engineErrors, startEngine } from "@spool/chaos/harness/engine";
+import { engineErrors, startEngine, type RunningEngine } from "@spool/chaos/harness/engine";
 import { JsonProcess, waitUntil } from "@spool/chaos/harness/processes";
 import { cpuPercent, cpuSeconds, sampleContainerCpu } from "./cpu.js";
 import { createBenchDatabase } from "./database.js";
@@ -22,6 +22,8 @@ export interface PointConfig {
   /** Simulated work per step; 0 measures Spool's own overhead. */
   readonly stepMs: number;
   readonly workers: number;
+  /** Engine processes sharing the database; workers and triggers are spread across them. */
+  readonly engines: number;
   /** Slots per worker process. */
   readonly concurrency: number;
   /** How long the backlog may take to finish after the load stops before the point fails. */
@@ -40,6 +42,7 @@ export interface PointResult extends Measurements {
   readonly unfinished: number;
   /** Percent of one core over the load window. */
   readonly cpu: {
+    /** All engine processes together. */
     readonly engine: number;
     readonly workers: number;
     readonly postgres: number | null;
@@ -60,29 +63,38 @@ export async function runPoint(config: PointConfig): Promise<PointResult> {
   const db = await createBenchDatabase(config.adminUrl);
   const processes: JsonProcess[] = [];
   try {
-    const engine = await startEngine(db.url, { ...config.engineEnv });
-    processes.push(engine.process);
+    const engines: RunningEngine[] = [];
+    // One at a time: each applies migrations on start, under their advisory lock.
+    for (let n = 0; n < config.engines; n++) {
+      const engine = await startEngine(db.url, { ...config.engineEnv });
+      processes.push(engine.process);
+      engines.push(engine);
+    }
+    const engineFor = (n: number) => {
+      const engine = engines[n % engines.length];
+      if (engine === undefined) throw new RangeError("at least one engine is needed");
+      return engine;
+    };
     const workers = Array.from(
       { length: config.workers },
-      () =>
+      (_, n) =>
         new JsonProcess(WORKER_ENTRY, {
-          SPOOL_URL: engine.url,
-          SPOOL_API_KEY: engine.apiKey,
+          SPOOL_URL: engineFor(n).url,
+          SPOOL_API_KEY: engineFor(n).apiKey,
           BENCH_CONCURRENCY: String(config.concurrency),
         }),
     );
     processes.push(...workers);
     await Promise.all(workers.map((w) => w.waitForLine(isReady, "the worker to connect")));
 
-    const enginePid = pidOf(engine.process);
+    const enginePids = engines.map((engine) => pidOf(engine.process));
     const workerPids = workers.map(pidOf);
-    const pids = [enginePid, ...workerPids];
+    const pids = [...enginePids, ...workerPids];
     const pgCpu = config.pgContainer === null ? null : sampleContainerCpu(config.pgContainer);
     const cpuBefore = await cpuSeconds(pids);
     const started = performance.now();
     const load = await generateLoad({
-      url: engine.url,
-      apiKey: engine.apiKey,
+      targets: engines.map((engine) => ({ url: engine.url, apiKey: engine.apiKey })),
       workflow: BENCH_WORKFLOW,
       input: { steps: config.stepsPerRun, stepMs: config.stepMs },
       ratePerSec: config.ratePerSec,
@@ -120,11 +132,11 @@ export async function runPoint(config: PointConfig): Promise<PointResult> {
       load,
       unfinished,
       cpu: {
-        engine: cpuPercent(cpuBefore, cpuAfter, [enginePid], wallSeconds),
+        engine: cpuPercent(cpuBefore, cpuAfter, enginePids, wallSeconds),
         workers: cpuPercent(cpuBefore, cpuAfter, workerPids, wallSeconds),
         postgres,
       },
-      engineErrors: engineErrors(engine).length,
+      engineErrors: engines.reduce((sum, engine) => sum + engineErrors(engine).length, 0),
     };
   } finally {
     for (const process of processes) process.signal("SIGKILL");

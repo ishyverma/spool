@@ -2,7 +2,7 @@ import postgres from "postgres";
 import { serverSettings } from "./database.js";
 import type { PointResult } from "./point.js";
 import { collectMeta, writeResults } from "./report.js";
-import { latency, throughput, type ScenarioOptions } from "./scenarios.js";
+import { latency, throughput, type ScenarioOptions, type ThroughputResult } from "./scenarios.js";
 
 /**
  * `make bench SCENARIO=throughput|latency`. Runs against DATABASE_URL's server, creating
@@ -32,9 +32,9 @@ const adminUrl = process.env.DATABASE_URL;
 if (
   adminUrl === undefined ||
   adminUrl === "" ||
-  (scenario !== "throughput" && scenario !== "latency")
+  (scenario !== "throughput" && scenario !== "latency" && scenario !== "scale-out")
 ) {
-  console.error("usage: DATABASE_URL=… main.js throughput|latency");
+  console.error("usage: DATABASE_URL=… main.js throughput|latency|scale-out");
   process.exit(2);
 }
 
@@ -46,6 +46,7 @@ const settings = {
   stepsPerRun: number("BENCH_STEPS", 10),
   stepMs: number("BENCH_STEP_MS", 0),
   workers: number("BENCH_WORKERS", 4),
+  engines: number("BENCH_ENGINES", 1),
   concurrency: number("BENCH_CONCURRENCY", 64),
   repeats: number("BENCH_REPEATS", 3),
   dbPoolSize: number("BENCH_POOL_SIZE", 10),
@@ -67,6 +68,7 @@ const options: ScenarioOptions = {
     stepsPerRun: settings.stepsPerRun,
     stepMs: settings.stepMs,
     workers: settings.workers,
+    engines: settings.engines,
     concurrency: settings.concurrency,
     drainTimeoutMs: settings.drainTimeoutMs,
     engineEnv: { SPOOL_DB_POOL_SIZE: String(settings.dbPoolSize) },
@@ -74,47 +76,84 @@ const options: ScenarioOptions = {
   },
 };
 
-let points: readonly PointResult[];
-let headline: string;
-if (scenario === "throughput") {
-  const result = await throughput(
-    list("BENCH_RATES", [10, 25, 50, 100, 150, 200, 300, 400, 600, 800, 1000, 1200, 1500, 2000]),
-    p99LimitMs,
-    options,
-  );
-  points = result.points;
+const rates = list(
+  "BENCH_RATES",
+  [10, 25, 50, 100, 150, 200, 300, 400, 600, 800, 1000, 1200, 1500, 2000],
+);
+
+/** One line naming the best sustained load, the best within the latency limit, and why the ramp stopped. */
+function headlineOf(result: ThroughputResult): string {
   const sustained = result.maxSustained;
   const fast = result.maxWithinLatency;
-  headline =
+  const best =
     sustained === null
       ? "no rate was sustained"
       : `${sustained.stepsPerSec.toFixed(0)} steps/s sustained (p99 enqueue-to-start ${sustained.dispatchLagMs.p99.toFixed(1)} ms); ` +
         (fast === null
           ? `no load met p99 under ${String(p99LimitMs)} ms`
           : `${fast.stepsPerSec.toFixed(0)} steps/s with p99 under ${String(p99LimitMs)} ms`);
-  headline +=
-    result.stoppedBecause === null
+  return (
+    best +
+    (result.stoppedBecause === null
       ? "; the highest rate tried was still sustained"
-      : `; next rate over capacity: ${result.stoppedBecause}`;
-} else {
-  const max = number("BENCH_MAX_STEPS_PER_SEC", 0);
-  if (max === 0)
-    throw new Error("the latency scenario needs BENCH_MAX_STEPS_PER_SEC from a throughput run");
-  points = await latency(max, [0.25, 0.5, 0.75], options);
-  headline = `latency at 25/50/75% of ${String(max)} steps/s`;
+      : `; next rate over capacity: ${result.stoppedBecause}`)
+  );
 }
 
 const admin = postgres(adminUrl, { max: 1, onnotice: () => undefined });
 const pgSettings = await serverSettings(admin);
 await admin.end();
-const meta = await collectMeta(scenario, pgSettings, { ...settings, p99LimitMs }, pgContainer);
-const { directory } = await writeResults(
-  process.env.BENCH_RESULTS_DIR ?? "results",
-  meta,
-  points,
-  p99LimitMs,
-  headline,
-  logLines,
-);
-log(headline);
-log(`results in ${directory}`);
+
+/** Writes one result directory, with the log lines since the previous one. */
+async function save(
+  name: string,
+  points: readonly PointResult[],
+  headline: string,
+  overrides: Readonly<Record<string, number>> = {},
+): Promise<void> {
+  const meta = await collectMeta(
+    name,
+    pgSettings,
+    { ...settings, p99LimitMs, ...overrides },
+    pgContainer,
+  );
+  log(headline);
+  const { directory } = await writeResults(
+    process.env.BENCH_RESULTS_DIR ?? "results",
+    meta,
+    points,
+    p99LimitMs,
+    headline,
+    logLines,
+  );
+  log(`results in ${directory}`);
+  logLines.length = 0;
+}
+
+if (scenario === "throughput") {
+  const result = await throughput(rates, p99LimitMs, options);
+  await save("throughput", result.points, headlineOf(result));
+} else if (scenario === "latency") {
+  const max = number("BENCH_MAX_STEPS_PER_SEC", 0);
+  if (max === 0)
+    throw new Error("the latency scenario needs BENCH_MAX_STEPS_PER_SEC from a throughput run");
+  const points = await latency(max, [0.25, 0.5, 0.75], options);
+  await save("latency", points, `latency at 25/50/75% of ${String(max)} steps/s`);
+} else {
+  // PRD scale-out: the throughput ramp at each engine count, one result per count.
+  const sustained: string[] = [];
+  for (const engines of list("BENCH_ENGINE_COUNTS", [1, 2, 4])) {
+    log(`--- ${String(engines)} engine(s) ---`);
+    const result = await throughput(rates, p99LimitMs, {
+      ...options,
+      point: { ...options.point, engines },
+    });
+    await save(`scale-out-${String(engines)}-engines`, result.points, headlineOf(result), {
+      engines,
+    });
+    sustained.push(
+      `${String(engines)}: ${result.maxSustained === null ? "none" : result.maxSustained.stepsPerSec.toFixed(0)}`,
+    );
+  }
+  console.log(`sustained steps/s by engine count: ${sustained.join(", ")}`);
+}

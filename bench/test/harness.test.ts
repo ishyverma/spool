@@ -145,7 +145,9 @@ describe("the harness against a real engine", () => {
       warmupMs: 1000,
       stepsPerRun: 5,
       stepMs: 0,
-      workers: 1,
+      // Two engines on one database, a worker on each, triggers in turn: the scale-out setup.
+      engines: 2,
+      workers: 2,
       concurrency: 16,
       drainTimeoutMs: 20_000,
       engineEnv: {},
@@ -170,6 +172,7 @@ describe("the throughput ramp", () => {
     stepsPerRun: 10,
     stepMs: 0,
     workers: 1,
+    engines: 1,
     concurrency: 8,
     drainTimeoutMs: 1000,
     engineEnv: {},
