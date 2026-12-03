@@ -1,0 +1,20 @@
+{
+  "name": "@spool/bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "bench": "node dist/main.js"
+  },
+  "dependencies": {
+    "@spool/chaos": "workspace:*",
+    "@spool/sdk": "workspace:*",
+    "postgres": "4.2.0"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
+  }
+}

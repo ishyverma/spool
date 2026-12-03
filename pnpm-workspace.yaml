@@ -3,6 +3,7 @@ packages:
   - proto
   - sdk-ts
   - chaos
+  - bench
   - examples/*
 
 # Install scripts stay disabled: buf and esbuild ship prebuilt binaries as optional

@@ -40,9 +40,11 @@
 
 - M4 step 4: a LangGraph-style agent on Spool (`examples/agent`, `make agent`, D88, D89). A generic state-graph runner whose nodes are Spool steps, and a research agent on it: Claude (or a free scripted model, the default) loops over a search tool, writes a report, waits for a reviewer's `report-approval` event (24 h), and on approval publishes it once through an idempotent file publisher keyed by `ctx.idempotencyKey`. Claude Opus 5.5 is called through the official SDK with server-side refusal fallbacks. Proven by: the graph runner (edges, visit numbering, runaway and missing-node failures); the Claude request shape and error classification against a fake HTTP layer; and end to end on the engine, approved, rejected and expired reviews, and a worker that goes away mid-graph (its second model call hanging) handed over to another worker that calls the model only for the unfinished turn and publishes once. Keeping the model call out of the journal makes that test fail (4 calls instead of 1). M4 is complete.
 
+- M5 step 1: the load harness (`bench/`, `make bench SCENARIO=throughput|latency`, D90, D91). Each point runs on a fresh database with the built engine and real SDK worker processes, open-loop HTTP load, and latency read from database timestamps; the throughput scenario ramps until the engine no longer keeps up and reports the highest sustained load and the highest within the p99 target; the latency scenario runs 25/50/75% of a given maximum. Results: CSV, an SVG chart (validated palette, light and dark), a summary naming what limits each point, and hardware and settings. Proven by the percentile, CPU-time and CSV helpers (property-based), the capacity rule, the chart, and two runs against a real engine in CI: one point with every run finished and measured, and a two-point ramp with its results written. A first version measured throughput in a time window, which was noisy at small loads (a 10% shortfall at 30 steps/s); it now counts every step over the whole point.
+
 ## Next
 
-- M5 step 1: the load harness and baseline benchmarks (PRD M5, D23, D44). A TypeScript harness in `bench/` that runs the built engine against a local Postgres with simulated SDK workers (no-op steps, 10 steps per run), ramps trigger load until p99 schedule lag passes 100 ms, and writes CSV plus a chart to `bench/results/` with the commit hash, hardware and settings; `make bench SCENARIO=throughput`. Reports p50, p95, p99 and max, and the limiting resource (engine CPU against Postgres CPU) for each point.
+- M5 step 2: baseline numbers. Run `make bench SCENARIO=throughput` (3 repeats, 10 s points) and then `latency` on this laptop against Postgres in Docker, commit the results under `bench/results/`, and write `docs/BENCHMARKS.md` (hardware, method, the numbers, what limits them, how they compare with the PRD targets) and the README results table, with only measured numbers.
 
 ## Not verified
 
@@ -60,7 +62,6 @@
 - `spool_fenced_completions_total` and `spool_lease_expired_total` are counted but not exposed: there is no `/metrics` endpoint until M8 (D48).
 - Any API key holder can complete any task by presenting its owner and attempt (D14 single key).
 - Postgres restarts are simulated by killing connections, not by restarting the server process.
-- `make bench` does not exist yet (D44).
 - Sleeping runs are not counted in the queue depth behind 429s, so many runs waking at once can exceed `SPOOL_MAX_QUEUE_DEPTH` until they drain.
 - A sleep's duration is not checked on replay: changing it in code while a run sleeps does not change when that run wakes.
 - A woken run loses any task priority; none is set yet.
