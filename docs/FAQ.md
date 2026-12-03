@@ -50,7 +50,7 @@ Planned for a later milestone: per-tenant concurrency limits, token-bucket rate 
 
 ## What does the API do when it is overloaded or the database is down?
 
-- Too much queued work: `RESOURCE_EXHAUSTED` (HTTP 429) with `Retry-After`. The limit is checked against a queue depth measured each second, so it is soft by up to one second of triggers.
+- Too much queued work: `RESOURCE_EXHAUSTED` (HTTP 429) with `Retry-After`. Once the queue is full, only the tenants holding at least an equal share of it are shed, so one tenant's burst does not lock the others out (D102). The limit is checked against a queue depth measured each second, so it is soft by up to one second of triggers, and the tenants still admitted while it is full can take it to under twice the limit.
 - Database unreachable: `UNAVAILABLE` (HTTP 503), which clients should retry with the same idempotency key. The trigger may have committed before the connection dropped; the key makes the retry return that run instead of creating a second one. A trigger without a key can be duplicated by such a retry.
 
 ## How would you get to 100x?

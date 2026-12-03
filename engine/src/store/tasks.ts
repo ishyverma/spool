@@ -251,6 +251,18 @@ export async function countTasks(sql: Queryable): Promise<number> {
   return row?.count ?? 0;
 }
 
+/**
+ * Tasks queued or leased per tenant, for admission once the queue is full (D102). A full
+ * scan like countTasks, run only while the queue is full.
+ *
+ * Plan: Seq Scan on tasks with a HashAggregate by tenant.
+ */
+export async function countTasksByTenant(sql: Queryable): Promise<Map<string, number>> {
+  const rows = await sql<{ tenantId: string; count: number }[]>`
+    SELECT tenant_id AS "tenantId", count(*)::int AS count FROM tasks GROUP BY tenant_id`;
+  return new Map(rows.map((row) => [row.tenantId, row.count]));
+}
+
 export interface LeaseToken {
   readonly taskId: string;
   readonly owner: string;

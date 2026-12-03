@@ -1,6 +1,6 @@
 import type { Logger } from "pino";
 import type { AdmissionControl } from "../services/admission.js";
-import { countTasks } from "../store/tasks.js";
+import { countTasks, countTasksByTenant } from "../store/tasks.js";
 import type { Queryable } from "../store/transaction.js";
 import { every } from "./every.js";
 
@@ -19,16 +19,18 @@ export interface QueueDepthMonitor {
 }
 
 /**
- * Keeps admission control's queue depth current. The first measurement happens before
- * this returns, so an engine never serves traffic on a guess and fails fast when the
- * database is unusable. Later failures are logged and the last value kept.
+ * Keeps admission control's queue depth current, and while the queue is full, the tasks
+ * each tenant holds (D102): a second query, run only then. The first measurement happens
+ * before this returns, so an engine never serves traffic on a guess and fails fast when
+ * the database is unusable. Later failures are logged and the last value kept.
  */
 export async function startQueueDepthMonitor(
   options: QueueDepthMonitorOptions,
 ): Promise<QueueDepthMonitor> {
   const { sql, admission, intervalMs, logger } = options;
   const refresh = async () => {
-    admission.record(await countTasks(sql));
+    const depth = await countTasks(sql);
+    admission.record(depth, admission.isFull(depth) ? await countTasksByTenant(sql) : undefined);
   };
   await refresh();
 
