@@ -11,9 +11,11 @@ import {
   renderChart,
   toCsv,
   writeResults,
+  writeSamples,
   type RunMeta,
 } from "../src/report.js";
 import { overloadReason, throughput, withinLatency, type PointSettings } from "../src/scenarios.js";
+import { throughputDrift, type Sample } from "../src/sampler.js";
 import { percentiles } from "../src/stats.js";
 
 /** A synthetic point for the pure parts: the report, the chart and the capacity rule. */
@@ -31,6 +33,7 @@ function point(overrides: Partial<PointResult> = {}): PointResult {
     unfinished: 0,
     cpu: { engine: 40, workers: 30, postgres: 60 },
     engineErrors: 0,
+    samples: [],
     ...overrides,
   };
 }
@@ -151,6 +154,8 @@ describe("the harness against a real engine", () => {
       concurrency: 16,
       drainTimeoutMs: 20_000,
       engineEnv: {},
+      // Samples every second of the 3 s load: the soak's measurements, on a short run.
+      sampleEveryMs: 1000,
       pgContainer: null,
     });
 
@@ -161,6 +166,11 @@ describe("the harness against a real engine", () => {
     expect(result.stepGapMs.count).toBe(result.dispatchLagMs.count * 4);
     expect(result.stepsPerSec).toBeGreaterThan(0);
     expect(result.cpu.engine).toBeGreaterThan(0);
+    expect(result.samples.length).toBeGreaterThanOrEqual(2);
+    expect(result.samples.some((sample) => sample.stepsPerSec > 0)).toBe(true);
+    expect(result.samples.every((sample) => sample.tasksBytes > 0 && sample.stepsBytes > 0)).toBe(
+      true,
+    );
   });
 });
 
@@ -176,6 +186,7 @@ describe("the throughput ramp", () => {
     concurrency: 8,
     drainTimeoutMs: 1000,
     engineEnv: {},
+    sampleEveryMs: null,
     pgContainer: null,
   };
 
@@ -252,8 +263,41 @@ describe("the throughput ramp", () => {
       expect(await readFile(join(out, "chart.svg"), "utf8")).toMatch(/^<svg/);
       expect(await readFile(join(out, "summary.md"), "utf8")).toContain("## What limits it");
       expect(await readFile(join(out, "run.log"), "utf8")).toBe("run 1\nrun 2\n");
+
+      const sample: Sample = {
+        atSec: 30,
+        stepsPerSec: 5000,
+        tasksRows: 40,
+        tasksBytes: 2 ** 20,
+        tasksDeadTuples: 7,
+        stepsBytes: 3 * 2 ** 20,
+        runsBytes: 2 ** 20,
+      };
+      await writeSamples(out, [sample, { ...sample, atSec: 60, stepsPerSec: 4500 }]);
+      expect((await readFile(join(out, "samples.csv"), "utf8")).trim().split("\n")).toHaveLength(3);
+      const summary = await readFile(join(out, "summary.md"), "utf8");
+      expect(summary).toContain("## Over time");
+      expect(summary).toContain("first quarter of the run to the last: -10.0%");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the soak's drift", () => {
+  const sample = (stepsPerSec: number): Sample => ({
+    atSec: 0,
+    stepsPerSec,
+    tasksRows: 0,
+    tasksBytes: 1,
+    tasksDeadTuples: 0,
+    stepsBytes: 1,
+    runsBytes: 1,
+  });
+
+  it("compares the last quarter of the samples with the first", () => {
+    expect(throughputDrift([100, 100, 100, 100, 90, 90, 80, 80].map(sample))).toBeCloseTo(-0.2, 6);
+    expect(throughputDrift([100, 100, 100, 100].map(sample))).toBe(0);
+    expect(throughputDrift([sample(100)])).toBeNaN();
   });
 });

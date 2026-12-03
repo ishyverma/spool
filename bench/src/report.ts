@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { cpus, platform, release, arch, totalmem } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { PointResult } from "./point.js";
+import { throughputDrift, type Sample } from "./sampler.js";
 import { csvLine } from "./stats.js";
 
 const run = promisify(execFile);
@@ -408,4 +409,53 @@ Postgres: ${Object.entries(meta.postgres)
   await writeFile(join(directory, "summary.md"), summary);
   if (logLines.length > 0) await writeFile(join(directory, "run.log"), `${logLines.join("\n")}\n`);
   return { directory };
+}
+
+function mib(bytes: number): string {
+  return `${(bytes / 2 ** 20).toFixed(1)} MiB`;
+}
+
+/**
+ * The soak's samples: `samples.csv`, and a section of the summary with the samples as a
+ * table and the throughput drift from the first quarter of the run to the last.
+ */
+export async function writeSamples(directory: string, samples: readonly Sample[]): Promise<void> {
+  const rows = samples.map((s) =>
+    csvLine([
+      s.atSec,
+      round(s.stepsPerSec, 1),
+      s.tasksRows,
+      s.tasksBytes,
+      s.tasksDeadTuples,
+      s.stepsBytes,
+      s.runsBytes,
+    ]),
+  );
+  const header = csvLine([
+    "at_sec",
+    "steps_per_sec",
+    "tasks_rows",
+    "tasks_bytes",
+    "tasks_dead_tuples",
+    "steps_bytes",
+    "runs_bytes",
+  ]);
+  await writeFile(join(directory, "samples.csv"), `${[header, ...rows].join("\n")}\n`);
+  const drift = throughputDrift(samples);
+  const table = [
+    "| at | steps/s | tasks rows | tasks size | tasks dead tuples | steps size | runs size |",
+    "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ...samples.map(
+      (s) =>
+        `| ${String(s.atSec)} s | ${s.stepsPerSec.toFixed(0)} | ${String(s.tasksRows)} | ${mib(s.tasksBytes)} | ${String(s.tasksDeadTuples)} | ${mib(s.stepsBytes)} | ${mib(s.runsBytes)} |`,
+    ),
+  ].join("\n");
+  const section = `
+## Over time
+
+Throughput from the first quarter of the run to the last: ${Number.isNaN(drift) ? "not enough samples" : `${(drift * 100).toFixed(1)}%`}.
+
+${table}
+`;
+  await appendFile(join(directory, "summary.md"), section);
 }
