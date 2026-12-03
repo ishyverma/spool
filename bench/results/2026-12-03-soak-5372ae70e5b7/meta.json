@@ -1,0 +1,40 @@
+{
+  "scenario": "soak",
+  "date": "2026-12-03T14:14:34.194Z",
+  "commit": "5372ae70e5b7",
+  "dirty": false,
+  "hardware": {
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 8,
+    "os": "darwin 27.2.0 arm64",
+    "dockerCpus": 8
+  },
+  "node": "v24.22.2",
+  "postgres": {
+    "checkpoint_timeout": "300",
+    "fsync": "on",
+    "max_connections": "500",
+    "max_wal_size": "1024",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "settings": {
+    "durationMs": 450000,
+    "warmupMs": 2000,
+    "stepsPerRun": 10,
+    "stepMs": 0,
+    "workers": 4,
+    "engines": 1,
+    "concurrency": 64,
+    "repeats": 3,
+    "dbPoolSize": 10,
+    "drainTimeoutMs": 60000,
+    "p99LimitMs": 100,
+    "ratePerSec": 495,
+    "sampleEveryMs": 30000
+  },
+  "notes": "M6 step 6 soak: 7.5 minutes at 495 runs/s (50% of the 9,907 steps/s maximum), one engine, 4 workers, sampled every 30 s. Shorter and lighter than the PRD's 60 minutes at 70%: a 30-minute run at 70% was stopped when this 8 GB laptop ran low on memory. PostgreSQL 18 in Docker Desktop, container capped at 1.5 GiB, default settings except max_connections=500."
+}

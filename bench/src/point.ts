@@ -31,6 +31,11 @@ export interface PointConfig {
   readonly drainTimeoutMs: number;
   /** Extra engine settings, such as SPOOL_DB_POOL_SIZE. */
   readonly engineEnv: Readonly<Record<string, string>>;
+  /**
+   * Leave the point's database in place afterwards, to study it (every run's timings are in
+   * it); its name is logged. Off by default: points are independent and clean up.
+   */
+  readonly keepDatabase?: boolean;
   /** How often to sample the database during the load (the soak); null for no samples. */
   readonly sampleEveryMs: number | null;
   /** The Docker container running Postgres, to sample its CPU; null if not in Docker. */
@@ -150,7 +155,12 @@ export async function runPoint(config: PointConfig): Promise<PointResult> {
   } finally {
     for (const process of processes) process.signal("SIGKILL");
     await Promise.all(processes.map((p) => p.exited));
-    await db.drop();
+    if (config.keepDatabase === true) {
+      await db.sql.end();
+      console.log(`kept the point's database: ${db.url}`);
+    } else {
+      await db.drop();
+    }
   }
 }
 

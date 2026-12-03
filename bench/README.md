@@ -45,5 +45,6 @@ Ctrl+C or SIGTERM stops the benchmark and every engine and worker it started. An
 | `BENCH_PG_CONTAINER`                 | `spool-postgres-1`                                         | Docker container to sample Postgres CPU from                                                                 |
 | `BENCH_SOAK_RUNS_PER_SEC`            | none                                                       | The `soak` scenario's steady rate                                                                            |
 | `BENCH_SAMPLE_EVERY_MS`              | `30000`                                                    | How often the `soak` samples throughput and table sizes (`samples.csv`)                                      |
+| `BENCH_KEEP_DATABASE`                | unset                                                      | `1` leaves each point's database in place afterwards, to study its runs; drop it by hand                     |
 | `BENCH_RESULTS_DIR`                  | `results`                                                  | Output directory, relative to `bench/`                                                                       |
 | `BENCH_NOTES`                        | empty                                                      | Free text recorded with the result, such as what else the machine was doing                                  |
