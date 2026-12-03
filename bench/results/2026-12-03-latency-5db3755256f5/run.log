@@ -1,0 +1,9 @@
+11:47:59  248 runs/s (#1): 2472 steps/s, p99 start 9.0 ms, p99 step ack 8.7 ms, engine CPU 50%
+11:48:12  248 runs/s (#2): 2472 steps/s, p99 start 11.3 ms, p99 step ack 9.0 ms, engine CPU 53%
+11:48:24  248 runs/s (#3): 2472 steps/s, p99 start 8.7 ms, p99 step ack 8.5 ms, engine CPU 51%
+11:48:36  495 runs/s (#1): 4927 steps/s, p99 start 13.4 ms, p99 step ack 12.5 ms, engine CPU 65%
+11:48:49  495 runs/s (#2): 4926 steps/s, p99 start 10.2 ms, p99 step ack 10.5 ms, engine CPU 65%
+11:49:01  495 runs/s (#3): 4924 steps/s, p99 start 13.7 ms, p99 step ack 12.2 ms, engine CPU 65%
+11:49:13  743 runs/s (#1): 7393 steps/s, p99 start 27.8 ms, p99 step ack 17.5 ms, engine CPU 73%
+11:49:26  743 runs/s (#2): 7382 steps/s, p99 start 18.9 ms, p99 step ack 15.3 ms, engine CPU 74%
+11:49:38  743 runs/s (#3): 7391 steps/s, p99 start 17.9 ms, p99 step ack 14.9 ms, engine CPU 75%
