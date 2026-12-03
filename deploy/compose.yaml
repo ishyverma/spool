@@ -18,5 +18,36 @@ services:
       timeout: 3s
       retries: 30
 
+  # The engine, for the quickstart: `make quickstart`, or
+  # `docker compose -f deploy/compose.yaml --profile quickstart up -d --build --wait`.
+  # Off by default, so `make up` starts only Postgres for development.
+  engine:
+    profiles: [quickstart]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: spool-engine:local
+    environment:
+      DATABASE_URL: postgres://spool:spool@postgres:5432/spool
+      # Required, at least 32 characters; the engine refuses to start without it.
+      SPOOL_API_KEY: ${SPOOL_API_KEY:-}
+    ports:
+      - "127.0.0.1:${SPOOL_ENGINE_PORT:-7070}:7070"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # The engine listens only after its migrations ran: accepting a connection means ready.
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('net').connect(7070, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    # Longer than the engine's own 30 s shutdown deadline, so a drain is never cut short.
+    stop_grace_period: 40s
+
 volumes:
   postgres-data:

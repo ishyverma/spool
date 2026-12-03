@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/coverage
+.git
+.github
+bench/results
+*.log
+.env
+.env.*
+UNDERSTANDING.md

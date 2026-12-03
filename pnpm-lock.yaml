@@ -272,6 +272,16 @@ importers:
         specifier: 10.4.0
         version: 10.4.0
 
+  examples/hello:
+    dependencies:
+      '@spool/sdk':
+        specifier: workspace:*
+        version: link:../../sdk-ts
+    devDependencies:
+      pino:
+        specifier: 10.4.0
+        version: 10.4.0
+
   proto:
     dependencies:
       '@bufbuild/protobuf':

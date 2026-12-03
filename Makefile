@@ -5,7 +5,7 @@ SCENARIO ?= throughput
 
 COMPOSE = docker compose -f deploy/compose.yaml
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello
 
 install:
 	pnpm install --frozen-lockfile
@@ -77,3 +77,12 @@ agent:
 bench:
 	pnpm -r run build
 	BENCH_PG_CONTAINER=$${BENCH_PG_CONTAINER:-spool-postgres-1} pnpm --filter @spool/bench bench $(SCENARIO)
+
+# Postgres and the engine in Docker (README quickstart). Needs SPOOL_API_KEY in the environment.
+quickstart:
+	$(COMPOSE) --profile quickstart up -d --build --wait
+
+# The quickstart worker (examples/hello) for the engine on SPOOL_URL (default :7070).
+hello:
+	pnpm -r run build
+	pnpm --filter @spool/example-hello start
