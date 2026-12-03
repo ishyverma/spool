@@ -18,6 +18,7 @@ import {
 import type { EngineMetrics } from "../observability/metrics.js";
 import type { TaskAssignment } from "../services/claim-tasks.js";
 import { GroupCommit } from "../services/group-commit.js";
+import type { Wakeups } from "../services/wakeups.js";
 import { reportSteps, type ReportStepCommand } from "../services/report-step.js";
 import {
   WorkerSession,
@@ -135,6 +136,8 @@ export interface WorkerServiceDeps {
   readonly llmPrices: LlmPrices;
   /** Step reports per transaction, and transactions in progress at once (D94). */
   readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
+  /** Where idle streams wait for work (D95). */
+  readonly wakeups: Wakeups;
 }
 
 function taskMessage(task: TaskAssignment): Response {

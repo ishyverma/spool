@@ -5,6 +5,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMetrics } from "../../src/observability/metrics.js";
+import { Wakeups } from "../../src/services/wakeups.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import { startServer, type RunningServer } from "../../src/transport/server.js";
 import { startBackendKiller, victimPool } from "../support/chaos.js";
@@ -64,6 +65,7 @@ describe("database connection loss seen by API clients", () => {
         maxWorkerStreams: 1000,
         llmPrices: new Map(),
         groupCommit: { maxBatch: 100, maxFlushes: 4 },
+        wakeups: new Wakeups(),
       });
       const client = runClient(server.url);
       await Promise.all(

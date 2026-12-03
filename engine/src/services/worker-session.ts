@@ -10,6 +10,7 @@ import { claimTasksForWorker, type TaskAssignment } from "./claim-tasks.js";
 import { completeTask } from "./complete-task.js";
 import { failStep, type FailStepOutcome } from "./fail-step.js";
 import type { ReportStepCommand } from "./report-step.js";
+import type { Wakeups } from "./wakeups.js";
 import { sleepRun } from "./sleep-run.js";
 import { waitForEvent, type WaitOutcome } from "./wait-for-event.js";
 import type { LlmPrices, LlmUsage } from "../domain/llm.js";
@@ -36,6 +37,8 @@ export interface WorkerSessionDeps {
   readonly retry: RetryPolicy;
   /** Prices ctx.llm steps. */
   readonly llmPrices: LlmPrices;
+  /** Where idle streams wait for a LISTEN notification, or the poll interval at most. */
+  readonly wakeups: Wakeups;
   /** Records step reports, grouped with other streams' reports into shared transactions. */
   readonly stepReports: {
     submit(command: ReportStepCommand): Promise<{ readonly recorded: boolean }>;
@@ -126,19 +129,16 @@ export class WorkerSession {
    * nothing is leased that the worker did not receive while the stream is open.
    */
   async dispatch(signal: AbortSignal, deliver: (task: TaskAssignment) => boolean): Promise<void> {
-    const { sql, logger, leaseMs, pollIntervalMs } = this.deps;
+    const { sql, logger, leaseMs, pollIntervalMs, wakeups } = this.deps;
     while (!signal.aborted) {
       if (this.#wanted === 0) {
         await this.#untilPulled(signal);
         continue;
       }
       let tasks: TaskAssignment[];
+      const asked = this.#wanted;
       try {
-        tasks = await claimTasksForWorker(
-          sql,
-          { ...this.identity, maxTasks: this.#wanted },
-          leaseMs,
-        );
+        tasks = await claimTasksForWorker(sql, { ...this.identity, maxTasks: asked }, leaseMs);
       } catch (error) {
         if (isDatabaseUnavailable(error))
           logger.warn({ err: error }, "claim failed: database unavailable");
@@ -153,7 +153,10 @@ export class WorkerSession {
         // The stream closed under us: the lease expires and another worker gets the task.
         else logger.info(log, "claimed task could not be sent; its lease will expire");
       }
-      if (tasks.length === 0) await pause(pollIntervalMs, signal);
+      // A full claim may have left more behind: pass the wake on to another idle stream.
+      if (tasks.length === asked) wakeups.notify(this.identity.queue);
+      // Nothing to claim: wait for a notification that work arrived, or the poll interval.
+      if (tasks.length === 0) await wakeups.wait(this.identity.queue, pollIntervalMs, signal);
     }
   }
 

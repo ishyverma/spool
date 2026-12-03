@@ -6,6 +6,8 @@ import type { Sql } from "postgres";
 import type { LlmPrices } from "../../src/domain/llm.js";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
 import { AdmissionControl } from "../../src/services/admission.js";
+import { startTaskListener } from "../../src/loops/listener.js";
+import { Wakeups } from "../../src/services/wakeups.js";
 import { startServer, type RunningServer } from "../../src/transport/server.js";
 import type { TestDatabase } from "./database.js";
 
@@ -31,17 +33,30 @@ export interface TestServerOptions {
   readonly maxWorkerStreams?: number;
   readonly llmPrices?: LlmPrices;
   readonly groupCommit?: { readonly maxBatch: number; readonly maxFlushes: number };
+  /** False runs without LISTEN wake-ups, so streams rely on the poll alone. */
+  readonly listen?: boolean;
   /** Defaults to a free port; a fixed one lets a test restart the engine at the same address. */
   readonly port?: number;
 }
 
-export function startTestServer(
+/**
+ * The API and worker service on their own port, with the engine's LISTEN wake-ups (on the
+ * test database) unless `listen` is false. Closing stops both.
+ */
+export async function startTestServer(
   db: TestDatabase,
   options: TestServerOptions = {},
 ): Promise<RunningServer> {
-  return startServer({
+  const wakeups = new Wakeups();
+  const logger = options.logger ?? pino({ level: "silent" });
+  const listener =
+    options.listen === false
+      ? undefined
+      : await startTaskListener({ databaseUrl: db.url, wakeups, logger });
+  const server = await startServer({
     sql: options.sql ?? db.sql,
-    logger: options.logger ?? pino({ level: "silent" }),
+    logger,
+    wakeups,
     admission:
       options.admission ?? new AdmissionControl({ maxQueueDepth: 1_000_000, retryAfterSeconds: 1 }),
     metrics: options.metrics ?? createMetrics(),
@@ -62,6 +77,13 @@ export function startTestServer(
       : { protocolDetectTimeoutMs: options.protocolDetectTimeoutMs }),
     ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
   });
+  return {
+    url: server.url,
+    async close() {
+      await server.close();
+      await listener?.stop();
+    },
+  };
 }
 
 export function withApiKey(key: string): Interceptor {
