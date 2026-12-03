@@ -1,9 +1,11 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, inject, it } from "vitest";
 import { runPoint, type PointResult } from "../src/point.js";
 import {
+  hasUncommittedChanges,
   limitingFactor,
   niceScale,
   renderChart,
@@ -90,6 +92,47 @@ describe("the report", () => {
     expect(svg).toContain("p99 limit 100 ms");
     expect(svg).toContain("prefers-color-scheme: dark");
     expect(svg.match(/<polyline/g)).toHaveLength(3);
+  });
+});
+
+describe("the dirty marker", () => {
+  it("ignores untracked output such as earlier results, and flags changed tracked files", async () => {
+    const repo = await mkdtemp(join(tmpdir(), "spool-bench-git-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+      git("init", "-q");
+      git(
+        "-c",
+        "user.email=bench@example.invalid",
+        "-c",
+        "user.name=bench",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "init",
+      );
+      await writeFile(join(repo, "code.ts"), "export {};\n");
+      git("add", "code.ts");
+      git(
+        "-c",
+        "user.email=bench@example.invalid",
+        "-c",
+        "user.name=bench",
+        "commit",
+        "-q",
+        "-m",
+        "code",
+      );
+
+      await writeFile(join(repo, "result.csv"), "a,b\n");
+      expect(await hasUncommittedChanges(repo)).toBe(false);
+
+      await writeFile(join(repo, "code.ts"), "export const changed = 1;\n");
+      expect(await hasUncommittedChanges(repo)).toBe(true);
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
   });
 });
 

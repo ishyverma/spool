@@ -29,6 +29,16 @@ export interface RunMeta {
   readonly notes: string;
 }
 
+/**
+ * Whether tracked files differ from HEAD, so the commit alone does not describe the code
+ * that ran. Untracked files are ignored: earlier results written under bench/results are
+ * output, not code.
+ */
+export async function hasUncommittedChanges(cwd: string): Promise<boolean> {
+  const { stdout } = await run("git", ["status", "--porcelain", "--untracked-files=no"], { cwd });
+  return stdout.trim().length > 0;
+}
+
 export async function collectMeta(
   scenario: string,
   postgres: Readonly<Record<string, string>>,
@@ -49,7 +59,7 @@ export async function collectMeta(
     scenario,
     date: new Date().toISOString(),
     commit: await git("rev-parse", "--short=12", "HEAD"),
-    dirty: (await git("status", "--porcelain")).length > 0,
+    dirty: await hasUncommittedChanges(process.cwd()),
     hardware: {
       cpu: first?.model ?? "unknown",
       cores: cpus().length,
