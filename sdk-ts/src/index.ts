@@ -7,6 +7,7 @@ export {
   NonRetryableError,
   RequestFailedError,
   RunSleepingError,
+  RunThrottledError,
   RunWaitingError,
   SpoolError,
   StepFailedError,

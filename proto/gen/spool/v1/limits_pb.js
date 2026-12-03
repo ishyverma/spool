@@ -8,7 +8,7 @@ import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2
  * Describes the file spool/v1/limits.proto.
  */
 export const file_spool_v1_limits = /*@__PURE__*/
-  fileDesc("ChVzcG9vbC92MS9saW1pdHMucHJvdG8SCHNwb29sLnYxIj4KGlNldENvbmN1cnJlbmN5TGltaXRSZXF1ZXN0EgsKA2tleRgBIAEoCRITCgttYXhfcnVubmluZxgCIAEoBSIdChtTZXRDb25jdXJyZW5jeUxpbWl0UmVzcG9uc2UiLAodRGVsZXRlQ29uY3VycmVuY3lMaW1pdFJlcXVlc3QSCwoDa2V5GAEgASgJIjEKHkRlbGV0ZUNvbmN1cnJlbmN5TGltaXRSZXNwb25zZRIPCgdkZWxldGVkGAEgASgIMuQBCg1MaW1pdHNTZXJ2aWNlEmQKE1NldENvbmN1cnJlbmN5TGltaXQSJC5zcG9vbC52MS5TZXRDb25jdXJyZW5jeUxpbWl0UmVxdWVzdBolLnNwb29sLnYxLlNldENvbmN1cnJlbmN5TGltaXRSZXNwb25zZSIAEm0KFkRlbGV0ZUNvbmN1cnJlbmN5TGltaXQSJy5zcG9vbC52MS5EZWxldGVDb25jdXJyZW5jeUxpbWl0UmVxdWVzdBooLnNwb29sLnYxLkRlbGV0ZUNvbmN1cnJlbmN5TGltaXRSZXNwb25zZSIAYgZwcm90bzM");
+  fileDesc("ChVzcG9vbC92MS9saW1pdHMucHJvdG8SCHNwb29sLnYxIj4KGlNldENvbmN1cnJlbmN5TGltaXRSZXF1ZXN0EgsKA2tleRgBIAEoCRITCgttYXhfcnVubmluZxgCIAEoBSIdChtTZXRDb25jdXJyZW5jeUxpbWl0UmVzcG9uc2UiLAodRGVsZXRlQ29uY3VycmVuY3lMaW1pdFJlcXVlc3QSCwoDa2V5GAEgASgJIjEKHkRlbGV0ZUNvbmN1cnJlbmN5TGltaXRSZXNwb25zZRIPCgdkZWxldGVkGAEgASgIIk8KE1NldFJhdGVMaW1pdFJlcXVlc3QSCwoDa2V5GAEgASgJEhAKCGNhcGFjaXR5GAIgASgFEhkKEXJlZmlsbF9wZXJfc2Vjb25kGAMgASgBIhYKFFNldFJhdGVMaW1pdFJlc3BvbnNlIiUKFkRlbGV0ZVJhdGVMaW1pdFJlcXVlc3QSCwoDa2V5GAEgASgJIioKF0RlbGV0ZVJhdGVMaW1pdFJlc3BvbnNlEg8KB2RlbGV0ZWQYASABKAgyjwMKDUxpbWl0c1NlcnZpY2USZAoTU2V0Q29uY3VycmVuY3lMaW1pdBIkLnNwb29sLnYxLlNldENvbmN1cnJlbmN5TGltaXRSZXF1ZXN0GiUuc3Bvb2wudjEuU2V0Q29uY3VycmVuY3lMaW1pdFJlc3BvbnNlIgASbQoWRGVsZXRlQ29uY3VycmVuY3lMaW1pdBInLnNwb29sLnYxLkRlbGV0ZUNvbmN1cnJlbmN5TGltaXRSZXF1ZXN0Giguc3Bvb2wudjEuRGVsZXRlQ29uY3VycmVuY3lMaW1pdFJlc3BvbnNlIgASTwoMU2V0UmF0ZUxpbWl0Eh0uc3Bvb2wudjEuU2V0UmF0ZUxpbWl0UmVxdWVzdBoeLnNwb29sLnYxLlNldFJhdGVMaW1pdFJlc3BvbnNlIgASWAoPRGVsZXRlUmF0ZUxpbWl0EiAuc3Bvb2wudjEuRGVsZXRlUmF0ZUxpbWl0UmVxdWVzdBohLnNwb29sLnYxLkRlbGV0ZVJhdGVMaW1pdFJlc3BvbnNlIgBiBnByb3RvMw");
 
 /**
  * Describes the message spool.v1.SetConcurrencyLimitRequest.
@@ -37,6 +37,34 @@ export const DeleteConcurrencyLimitRequestSchema = /*@__PURE__*/
  */
 export const DeleteConcurrencyLimitResponseSchema = /*@__PURE__*/
   messageDesc(file_spool_v1_limits, 3);
+
+/**
+ * Describes the message spool.v1.SetRateLimitRequest.
+ * Use `create(SetRateLimitRequestSchema)` to create a new message.
+ */
+export const SetRateLimitRequestSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_limits, 4);
+
+/**
+ * Describes the message spool.v1.SetRateLimitResponse.
+ * Use `create(SetRateLimitResponseSchema)` to create a new message.
+ */
+export const SetRateLimitResponseSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_limits, 5);
+
+/**
+ * Describes the message spool.v1.DeleteRateLimitRequest.
+ * Use `create(DeleteRateLimitRequestSchema)` to create a new message.
+ */
+export const DeleteRateLimitRequestSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_limits, 6);
+
+/**
+ * Describes the message spool.v1.DeleteRateLimitResponse.
+ * Use `create(DeleteRateLimitResponseSchema)` to create a new message.
+ */
+export const DeleteRateLimitResponseSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_limits, 7);
 
 /**
  * Flow control an operator sets: how many runs of a concurrency key may run at once.

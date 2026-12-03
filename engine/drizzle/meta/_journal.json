@@ -64,6 +64,13 @@
       "when": 1796325055587,
       "tag": "0008_concurrency_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796326078958,
+      "tag": "0009_rate_limits",
+      "breakpoints": true
     }
   ]
 }

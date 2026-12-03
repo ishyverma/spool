@@ -3,6 +3,7 @@ import { toMilliseconds, type Duration } from "./duration.js";
 import {
   NonRetryableError,
   RunSleepingError,
+  RunThrottledError,
   RunWaitingError,
   StepFailedError,
   StepMismatchError,
@@ -24,6 +25,14 @@ export const SLEEP_STEP_NAME = "(sleep)";
 export function waitStepName(event: string): string {
   return `(wait:${event})`;
 }
+
+/** The name a rate limit's token is recorded under, at the position before its step. */
+export function rateStepName(key: string): string {
+  return `(rate:${key})`;
+}
+
+/** The engine's bound on rate limit keys. */
+const MAX_RATE_KEY = 128;
 
 /** A step the engine has already recorded for this run. */
 export interface RecordedStep {
@@ -88,12 +97,29 @@ export interface StepFailure {
   readonly durationMs: number;
 }
 
+export interface ThrottleRequest {
+  readonly seq: number;
+  readonly name: string;
+  readonly key: string;
+  readonly cost: number;
+}
+
 export interface StepOptions {
   /**
    * How many times the step may run in all before the run fails, from 1 to 100. Default 3.
    * Retries wait a growing, randomised delay set by the engine.
    */
   readonly maxAttempts?: number;
+  /**
+   * A rate limit the step must respect, by key (set with LimitsService.SetRateLimit), such as
+   * a model provider's account. Before the step runs for the first time the engine takes one
+   * token from the key's bucket and records that as its own step, "(rate:<key>)", just
+   * before this one. If the token is not due yet the run stops on this worker, without
+   * holding it, and resumes once it is; the token is never taken twice, retries of the step
+   * included. A key with no limit set does not limit. Adding or removing this option in a
+   * running workflow shifts its steps, which is a StepMismatchError.
+   */
+  readonly rateLimit?: string;
 }
 
 /** What a workflow function receives. */
@@ -189,6 +215,8 @@ export interface RunContextOptions {
   readonly recordSleep: (sleep: SleepRequest) => Promise<void>;
   /** Resolves once the engine registered the wait (or matched an earlier event). */
   readonly recordWait: (wait: WaitRequest) => Promise<void>;
+  /** Resolves with how long until the token is due: 0 means go on; more, the run parked. */
+  readonly recordThrottle: (throttle: ThrottleRequest) => Promise<number>;
   /** Stops the run on this worker. */
   readonly stop: (reason: Error) => void;
 }
@@ -232,6 +260,8 @@ export class RunContext implements WorkflowContext {
   }
 
   async step<T>(name: string, fn: () => T | Promise<T>, options: StepOptions = {}): Promise<T> {
+    checkStepOptions(options);
+    await this.#throttle(options, "ctx.step");
     // The caller declares T; the SDK cannot check stored JSON against it.
     return (await this.#runStep(
       name,
@@ -246,6 +276,8 @@ export class RunContext implements WorkflowContext {
     fn: () => LlmCall<T> | Promise<LlmCall<T>>,
     options: StepOptions = {},
   ): Promise<T> {
+    checkStepOptions(options);
+    await this.#throttle(options, "ctx.llm");
     const output = await this.#runStep(
       name,
       "ctx.llm",
@@ -336,6 +368,42 @@ export class RunContext implements WorkflowContext {
     }
   }
 
+  /**
+   * Takes the step's rate limit token, when it has one: replayed from the journal when
+   * recorded; otherwise the engine takes it and records it at this position, and either the
+   * step goes on or, if the token is not due yet, the run stops here and resumes later.
+   */
+  async #throttle(options: StepOptions, what: string): Promise<void> {
+    const key = options.rateLimit;
+    if (key === undefined) return;
+    if (this.#stepRunning) {
+      throw new Error(
+        `${what} was called while another step was running; await each step before starting the next`,
+      );
+    }
+    this.#stepRunning = true;
+    try {
+      this.signal.throwIfAborted();
+      const seq = this.#nextSeq;
+      const name = rateStepName(key);
+      const recorded = this.#options.journal[seq];
+      if (recorded !== undefined) {
+        if (recorded.name !== name) throw StepMismatchError.at(seq, recorded.name, name);
+        this.#nextSeq += 1;
+        return;
+      }
+      const waitMs = await this.#options.recordThrottle({ seq, name, key, cost: 1 });
+      this.#nextSeq += 1;
+      if (waitMs > 0) {
+        const reason = new RunThrottledError(key, waitMs);
+        this.#options.stop(reason);
+        throw reason;
+      }
+    } finally {
+      this.#stepRunning = false;
+    }
+  }
+
   async sleep(duration: Duration): Promise<void> {
     const durationMs = toMilliseconds(duration);
     await this.#park(
@@ -402,6 +470,18 @@ export class RunContext implements WorkflowContext {
     } finally {
       this.#stepRunning = false;
     }
+  }
+}
+
+/** Rejects options the engine would refuse, before anything is reported or taken. */
+function checkStepOptions(options: StepOptions): void {
+  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > MAX_ATTEMPTS) {
+    throw new RangeError(`maxAttempts must be an integer from 1 to ${String(MAX_ATTEMPTS)}`);
+  }
+  const key = options.rateLimit;
+  if (key !== undefined && (key.length === 0 || key.length > MAX_RATE_KEY)) {
+    throw new RangeError(`rateLimit must be a key of 1 to ${String(MAX_RATE_KEY)} characters`);
   }
 }
 

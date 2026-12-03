@@ -9,7 +9,7 @@ export interface JournalEntry {
   readonly output: JsonValue;
 }
 
-export type StepKind = "run" | "sleep" | "wait_event" | "llm";
+export type StepKind = "run" | "sleep" | "wait_event" | "llm" | "rate";
 
 /** What a model call used and cost; cost is absent when the model has no price. */
 export interface LlmRecord {

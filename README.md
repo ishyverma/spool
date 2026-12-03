@@ -56,7 +56,7 @@ The worker prints `run sleeping`. Stop it with Ctrl+C during the sleep, run `mak
 - **Effectively-once effects:** `ctx.idempotencyKey` is the same on every try of a step, so an API that deduplicates (payments, email) applies the effect once. Spool does not claim exactly-once execution.
 - **Nothing in memory:** the engine keeps no state Postgres does not have; any engine process can die at any time, and leases, sleeps and waits use the database clock.
 - **Backpressure:** workers pull only as many runs as they have free slots, and the API sheds load with 429 instead of accepting work it cannot run.
-- **Flow control:** claims take turns across tenants, so one tenant's backlog cannot starve the others; a run may carry a `concurrencyKey`, and `LimitsService.SetConcurrencyLimit` caps how many runs of a key run at once.
+- **Flow control:** claims take turns across tenants, so one tenant's backlog cannot starve the others; a run may carry a `concurrencyKey`, and `LimitsService.SetConcurrencyLimit` caps how many runs of a key run at once; a step or model call with `rateLimit: "<key>"` keeps to a token bucket set with `SetRateLimit`, and a run that must wait for its token parks instead of holding a worker.
 
 ## Results
 

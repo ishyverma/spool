@@ -68,12 +68,16 @@
 
 - M7 step 2: concurrency limits (F10, D103). TriggerRun takes a `concurrencyKey`; `LimitsService` sets and removes a key's maximum running runs. The claim never leases past a limit: running runs are counted from leased tasks under a lock on the key's limit, so nothing can drift, and a full key is passed over without locks. A lease ending on a keyed run wakes the queue. Proven by 32 concurrent claimers watched throughout (fails without the lock, and with a stale count) and through the API (one run at a time under a limit of 1, the next delivered on the freed slot; fails without the wake-up).
 
+- M7 step 3: token-bucket rate limits (F11, D104). `rateLimit` on `ctx.step` and `ctx.llm` takes a token from the key's bucket in the same transaction that records it as a step, so a replay or retry never takes two; a run whose token is not due parks like a sleep instead of holding its worker, and waiting runs get distinct reserved times. `LimitsService` sets and removes buckets. Proven by store tests (40 concurrent takers each get a distinct place; fails with a read-then-write take), stream tests (go on, park, resend, fencing) and an SDK run end to end (six limited model calls, each once, keeping to the limit).
+
 ## Next
 
-- M7 step 3: token-bucket rate limits (F11). `ctx.llm` names a rate key; before the model call the worker takes a token from the key's bucket in Postgres (refilled lazily on the database clock); without one, the run parks until a token is due instead of holding its slot.
+- M7 is done. M8 per the PRD: the Python SDK, the dashboard and observability.
 
 ## Not verified
 
+- Fairness is between tenants within one engine's rotation: each engine takes turns on its own, so across several engines it is fair only roughly. Concurrency limits keep a key's later tasks behind its full head only as far as one claim's turn reaches within its own tenant (D103).
+- Rate limits count requests, not model tokens, which are only known after the call (D104).
 - The PRD's soak is 60 minutes at 70% load; it ran for 7.5 minutes at 50% on this 8 GiB laptop, whose swapping sets the latency tail (docs/BENCHMARKS.md, Soak). A long soak on a machine that does not swap is still to do.
 - Scale-out is not measurable on one laptop: 2 engines give 1.12×, 4 give less (docs/BENCHMARKS.md, Scale-out); group commit batches per engine, so spreading workers thinly costs Postgres work per step.
 - Both PRD performance targets are met on the laptop setup (docs/BENCHMARKS.md): 9,907 steps/s, and enqueue-to-start p50 5.1 ms and p99 10.2 ms at 50% load. Not yet measured on server hardware (D23).

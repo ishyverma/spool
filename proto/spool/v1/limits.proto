@@ -9,6 +9,12 @@ service LimitsService {
   rpc SetConcurrencyLimit(SetConcurrencyLimitRequest) returns (SetConcurrencyLimitResponse) {}
   // Removes a key's limit, so its runs are no longer limited.
   rpc DeleteConcurrencyLimit(DeleteConcurrencyLimitRequest) returns (DeleteConcurrencyLimitResponse) {}
+  // Sets a key's rate limit as a token bucket, replacing any earlier one: at most `capacity`
+  // calls at once, refilled at `refill_per_second`. For 500 requests a minute, capacity 500
+  // and refill 500/60. A new bucket starts full; a changed one keeps its tokens.
+  rpc SetRateLimit(SetRateLimitRequest) returns (SetRateLimitResponse) {}
+  // Removes a key's rate limit, so steps naming it are no longer limited.
+  rpc DeleteRateLimit(DeleteRateLimitRequest) returns (DeleteRateLimitResponse) {}
 }
 
 message SetConcurrencyLimitRequest {
@@ -26,5 +32,25 @@ message DeleteConcurrencyLimitRequest {
 
 message DeleteConcurrencyLimitResponse {
   // False when the key had no limit.
+  bool deleted = 1;
+}
+
+message SetRateLimitRequest {
+  // The key steps name in their rateLimit option.
+  string key = 1;
+  // The most tokens the bucket holds, from 1 to 1,000,000: the largest burst.
+  int32 capacity = 2;
+  // Tokens added per second, above 0 and at most 1,000,000.
+  double refill_per_second = 3;
+}
+
+message SetRateLimitResponse {}
+
+message DeleteRateLimitRequest {
+  string key = 1;
+}
+
+message DeleteRateLimitResponse {
+  // False when the key had no rate limit.
   bool deleted = 1;
 }

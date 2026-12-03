@@ -30,7 +30,10 @@ export const runs = pgTable(
     output: jsonb("output"),
     error: jsonb("error"),
     idempotencyKey: text("idempotency_key"),
-    /** Limits how many runs with this key run at once (F10); kept on the run so a woken run's task gets it again. */
+    /**
+     * Limits how many runs with this key run at once (F10); kept on the run so a woken
+     * run's task gets it again.
+     */
     concurrencyKey: text("concurrency_key"),
     createdAt: instant("created_at").notNull().defaultNow(),
     updatedAt: instant("updated_at").notNull().defaultNow(),
@@ -78,7 +81,8 @@ export const steps = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.runId, t.seq] }),
-    check("steps_kind_check", sql`${t.kind} IN ('run','sleep','wait_event','llm')`),
+    // 'rate': a token taken from a rate limit's bucket before a step (F11, D104).
+    check("steps_kind_check", sql`${t.kind} IN ('run','sleep','wait_event','llm','rate')`),
     check("steps_status_check", sql`${t.status} IN ('succeeded','failed')`),
     check(
       "steps_llm_check",
@@ -211,4 +215,24 @@ export const concurrencySlots = pgTable(
     maxRunning: integer("max_running").notNull(),
   },
   (t) => [check("concurrency_slots_max_running_check", sql`${t.maxRunning} >= 1`)],
+);
+
+/**
+ * Rate limits (F11): a token bucket per key, refilled lazily on the database clock. Tokens
+ * may go below zero: a step that takes one then is a reservation, and waits until the
+ * bucket has refilled past it (D104).
+ */
+export const rateBuckets = pgTable(
+  "rate_buckets",
+  {
+    key: text("key").primaryKey(),
+    capacity: integer("capacity").notNull(),
+    refillPerSec: numeric("refill_per_sec").notNull(),
+    tokens: numeric("tokens").notNull(),
+    updatedAt: instant("updated_at").notNull(),
+  },
+  (t) => [
+    check("rate_buckets_capacity_check", sql`${t.capacity} >= 1`),
+    check("rate_buckets_refill_check", sql`${t.refillPerSec} > 0`),
+  ],
 );
