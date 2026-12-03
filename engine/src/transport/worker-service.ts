@@ -37,6 +37,12 @@ import { MAX_SLEEP_MS } from "../domain/sleep.js";
 type Response = MessageInitShape<typeof ConnectResponseSchema>;
 type Request = ConnectRequest["kind"];
 
+/**
+ * Requests one stream may have in progress. A worker runs at most 1,000 runs, each with one
+ * request at a time, plus a heartbeat; past this the stream stops reading until one ends.
+ */
+const MAX_REQUESTS_IN_FLIGHT = 1024;
+
 /** More workflows than any worker plausibly runs; bounds the claim query's array. */
 const MAX_WORKFLOWS_PER_WORKER = 256;
 /** Postgres bigint: larger task ids cannot exist and would fail the cast. */
@@ -207,7 +213,8 @@ async function* serve(
   const outbox = new Channel<Response>();
   const readerDone = new AbortController();
   const closing = AbortSignal.any([context.signal, deps.stopping, readerDone.signal]);
-  let inFlight: Promise<unknown> = Promise.resolve();
+  // Requests being answered. Never rejects: each one's outcome is handled where it is added.
+  const inFlight = new Set<Promise<void>>();
 
   outbox.push({
     kind: {
@@ -217,14 +224,28 @@ async function* serve(
   });
   const dispatcher = session.dispatch(closing, (task) => outbox.push(taskMessage(task)));
 
+  let protocolError: Error | undefined;
+  /** A broken protocol (a second hello, an empty message, a bad pull) ends the stream. */
+  const breakProtocol = (error: unknown) => {
+    protocolError ??= error instanceof Error ? error : new Error(String(error));
+    outbox.close(protocolError);
+    readerDone.abort();
+  };
   const reader = (async () => {
-    for (;;) {
+    while (protocolError === undefined) {
+      // Bounded, so one stream cannot have unlimited work in progress in the engine.
+      if (inFlight.size >= MAX_REQUESTS_IN_FLIGHT) await Promise.race(inFlight);
       const next = await iterator.next();
       if (next.done === true) return;
-      const pending = answer(session, next.value.kind, log);
-      inFlight = pending;
-      const reply = await pending;
-      if (reply !== undefined) outbox.push(reply);
+      // Answered concurrently: replies carry their request id, and the SDK never sends a
+      // run's next request before the previous one is answered, so a run's order holds
+      // while a slow request on one run no longer delays every other run on the stream.
+      // Pulls take effect here, in order: answer() applies them before its first await.
+      const handled: Promise<void> = answer(session, next.value.kind, log).then((reply) => {
+        if (reply !== undefined) outbox.push(reply);
+      }, breakProtocol);
+      inFlight.add(handled);
+      void handled.finally(() => inFlight.delete(handled));
     }
   })();
   reader.then(
@@ -237,9 +258,9 @@ async function* serve(
       readerDone.abort();
     },
   );
-  // Ends the stream gracefully once claiming has stopped and the current answer is sent.
+  // Ends the stream gracefully once claiming has stopped and the answers in progress are sent.
   const finish = () => {
-    void Promise.allSettled([dispatcher, inFlight]).then(() => {
+    void Promise.allSettled([dispatcher, ...inFlight]).then(() => {
       outbox.close();
     });
   };

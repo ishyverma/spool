@@ -5,6 +5,7 @@ import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { Code } from "@connectrpc/connect";
 import { ConnectRequestSchema } from "@spool/proto/spool/v1/workers_pb";
 import { pino } from "pino";
+import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
 import { releaseExpiredLeases } from "../../src/store/tasks.js";
@@ -590,6 +591,52 @@ describe("step failures on the stream", () => {
       value: { code: "INVALID_ARGUMENT", retryable: false },
     });
     expect(await leasedCount(queue)).toBe(1);
+  });
+});
+
+describe("requests on one stream", () => {
+  it("are answered as each finishes, so one slow request does not hold up the others", async () => {
+    const queue = `q-${randomUUID()}`;
+    await trigger(queue, { n: 1 });
+    await trigger(queue, { n: 2 });
+    const worker = connect({ queue, pull: 2 });
+    const a = await worker.next("task");
+    const b = await worker.next("task");
+
+    // Hold task A's row, as a slow transaction would, so A's report blocks in the engine.
+    const blocker = postgres(db.url, { max: 1 });
+    const holding = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const held = blocker.begin(async (tx) => {
+      await tx`SELECT 1 FROM tasks WHERE id = ${String(a.taskId)}::bigint FOR UPDATE`;
+      holding.resolve(undefined);
+      await release.promise;
+    });
+    try {
+      await holding.promise;
+      const slow = worker.report({
+        taskId: a.taskId,
+        attempt: a.attempt,
+        seq: 0,
+        name: "s",
+        output: 1,
+      });
+      const fast = await worker.report({
+        taskId: b.taskId,
+        attempt: b.attempt,
+        seq: 0,
+        name: "s",
+        output: 2,
+      });
+
+      expect(fast.case).toBe("ack");
+      release.resolve(undefined);
+      expect((await slow).case).toBe("ack");
+    } finally {
+      release.resolve(undefined);
+      await held;
+      await blocker.end();
+    }
   });
 });
 
