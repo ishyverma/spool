@@ -70,7 +70,8 @@ async function rawTrigger(headers: http2.OutgoingHttpHeaders) {
         });
       });
       stream.on("error", reject);
-      stream.end(JSON.stringify({ tenantId: "t", workflow: "w", input: 1 }));
+      // The tenant fillQueue fills the queue with, so a full queue sheds it.
+      stream.end(JSON.stringify({ tenantId: "filler", workflow: "w", input: 1 }));
     });
   } finally {
     session.close();
@@ -129,18 +130,28 @@ describe("load shedding", () => {
     ).toBe("ok");
   });
 
-  it("sheds triggers with RESOURCE_EXHAUSTED and Retry-After once the queue is full", async () => {
+  it("sheds the tenant holding a full queue with RESOURCE_EXHAUSTED and Retry-After", async () => {
     await fillQueue(MAX_DEPTH);
-    const tenantId = `t-${randomUUID()}`;
+    const before = await runCount("filler");
 
     const error = await connectErrorOf(
-      runClient(server.url).triggerRun({ tenantId, workflow: "w", input }),
+      runClient(server.url).triggerRun({ tenantId: "filler", workflow: "w", input }),
     );
 
     expect(error.code).toBe(Code.ResourceExhausted);
     expect(error.metadata.get("retry-after")).toBe(String(RETRY_AFTER));
-    expect(await runCount(tenantId)).toBe(0);
+    expect(await runCount("filler")).toBe(before);
     expect(errorLogs).toEqual([]);
+  });
+
+  it("admits another tenant while one tenant holds the full queue (D102)", async () => {
+    await fillQueue(MAX_DEPTH);
+    const tenantId = `t-${randomUUID()}`;
+
+    expect(
+      await outcomeOf(runClient(server.url).triggerRun({ tenantId, workflow: "w", input })),
+    ).toBe("ok");
+    expect(await runCount(tenantId)).toBe(1);
   });
 
   it("answers plain HTTP clients with 429 and a Retry-After header", async () => {

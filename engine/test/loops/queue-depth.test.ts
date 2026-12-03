@@ -17,10 +17,10 @@ afterAll(async () => {
 
 const admission = () => new AdmissionControl({ maxQueueDepth: 10, retryAfterSeconds: 1 });
 
-async function seed(count: number): Promise<void> {
+async function seed(count: number, tenant = "t"): Promise<void> {
   await db.sql`
     INSERT INTO tasks (run_id, queue, tenant_id, workflow)
-    SELECT gen_random_uuid(), 'default', 't', 'w' FROM generate_series(1, ${count})`;
+    SELECT gen_random_uuid(), 'default', ${tenant}, 'w' FROM generate_series(1, ${count})`;
 }
 
 describe("queue depth monitor", () => {
@@ -38,6 +38,31 @@ describe("queue depth monitor", () => {
       expect(control.depth).toBe(4);
       await seed(3);
       await waitFor(() => control.depth === 7, "the loop to see the new tasks");
+    } finally {
+      await monitor.stop();
+      await db.sql`DELETE FROM tasks`;
+    }
+  });
+
+  it("counts by tenant once the queue is full, so admission can shed the tenant holding it", async () => {
+    await seed(9, "noisy");
+    await seed(1, "small");
+    const control = admission();
+    const monitor = await startQueueDepthMonitor({
+      sql: db.sql,
+      admission: control,
+      intervalMs: 3_600_000,
+      logger: pino({ level: "silent" }),
+    });
+
+    try {
+      expect(control.depth).toBe(10);
+      expect(() => {
+        control.check("noisy");
+      }).toThrow(/overloaded|queue/i);
+      expect(() => {
+        control.check("small");
+      }).not.toThrow();
     } finally {
       await monitor.stop();
       await db.sql`DELETE FROM tasks`;

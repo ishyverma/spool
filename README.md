@@ -142,27 +142,27 @@ The interrupted step runs again: execution is at least once. Its side effect, a 
 
 ## Configuration
 
-| Variable                    | Default        | Meaning                                                                                                                                               |
-| --------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`              | required       | `postgres://` URL                                                                                                                                     |
-| `SPOOL_DIRECT_DATABASE_URL` | `DATABASE_URL` | A direct Postgres connection for migrations and LISTEN, which need a session; set it when `DATABASE_URL` points at PgBouncer in transaction mode      |
-| `SPOOL_API_KEY`             | required       | At least 32 characters; clients send `authorization: Bearer <key>`                                                                                    |
-| `SPOOL_HOST`                | `127.0.0.1`    | Listen address                                                                                                                                        |
-| `SPOOL_PORT`                | `7070`         | Listen port; `0` picks a free one                                                                                                                     |
-| `SPOOL_MAX_QUEUE_DEPTH`     | `100000`       | Above this many active tasks, triggers get `429` with `Retry-After`                                                                                   |
-| `SPOOL_RETRY_AFTER_SECONDS` | `2`            | Value of `Retry-After` when shedding load                                                                                                             |
-| `SPOOL_DB_POOL_SIZE`        | `10`           | Postgres connections per engine process; shown as `spool-engine` in `pg_stat_activity`                                                                |
-| `SPOOL_LEASE_SECONDS`       | `30`           | How long a worker's claim holds a task before another worker may take it                                                                              |
-| `SPOOL_REAPER_INTERVAL_MS`  | `500`          | How often expired leases return to the queue; a crashed worker's run restarts after the lease plus this                                               |
-| `SPOOL_WAKER_INTERVAL_MS`   | `250`          | How often sleeping runs whose time has come are queued again; a sleep ends up to this late                                                            |
-| `SPOOL_POLL_INTERVAL_MS`    | `250`          | How often a connected worker with free slots looks for new work                                                                                       |
-| `SPOOL_RETRY_BASE_MS`       | `1000`         | A failed step's first retry waits a random time up to this; each further retry doubles it                                                             |
-| `SPOOL_RETRY_CAP_MS`        | `600000`       | No retry waits longer than this                                                                                                                       |
-| `SPOOL_MAX_LEASE_EXPIRIES`  | `5`            | A run whose lease expires this many times in a row without progress fails (its step keeps killing workers)                                            |
-| `SPOOL_MAX_CONNECTIONS`     | `10000`        | TCP connections one engine holds at once; more are closed on arrival                                                                                  |
-| `SPOOL_MAX_WORKER_STREAMS`  | `1000`         | Worker streams one engine serves at once; more are refused with `TOO_MANY_STREAMS` and the SDK reconnects later                                       |
-| `SPOOL_LLM_PRICES`          | `{}`           | Prices for `ctx.llm` steps, USD per million tokens: `{"claude-sonnet-5-5":{"input":3,"output":15}}`. A model without a price is recorded with no cost |
-| `SPOOL_LOG_LEVEL`           | `info`         | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                                                                                  |
+| Variable                    | Default        | Meaning                                                                                                                                                   |
+| --------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`              | required       | `postgres://` URL                                                                                                                                         |
+| `SPOOL_DIRECT_DATABASE_URL` | `DATABASE_URL` | A direct Postgres connection for migrations and LISTEN, which need a session; set it when `DATABASE_URL` points at PgBouncer in transaction mode          |
+| `SPOOL_API_KEY`             | required       | At least 32 characters; clients send `authorization: Bearer <key>`                                                                                        |
+| `SPOOL_HOST`                | `127.0.0.1`    | Listen address                                                                                                                                            |
+| `SPOOL_PORT`                | `7070`         | Listen port; `0` picks a free one                                                                                                                         |
+| `SPOOL_MAX_QUEUE_DEPTH`     | `100000`       | Above this many active tasks, triggers get `429` with `Retry-After`: from the tenants holding an equal share or more, so other tenants are still admitted |
+| `SPOOL_RETRY_AFTER_SECONDS` | `2`            | Value of `Retry-After` when shedding load                                                                                                                 |
+| `SPOOL_DB_POOL_SIZE`        | `10`           | Postgres connections per engine process; shown as `spool-engine` in `pg_stat_activity`                                                                    |
+| `SPOOL_LEASE_SECONDS`       | `30`           | How long a worker's claim holds a task before another worker may take it                                                                                  |
+| `SPOOL_REAPER_INTERVAL_MS`  | `500`          | How often expired leases return to the queue; a crashed worker's run restarts after the lease plus this                                                   |
+| `SPOOL_WAKER_INTERVAL_MS`   | `250`          | How often sleeping runs whose time has come are queued again; a sleep ends up to this late                                                                |
+| `SPOOL_POLL_INTERVAL_MS`    | `250`          | How often a connected worker with free slots looks for new work                                                                                           |
+| `SPOOL_RETRY_BASE_MS`       | `1000`         | A failed step's first retry waits a random time up to this; each further retry doubles it                                                                 |
+| `SPOOL_RETRY_CAP_MS`        | `600000`       | No retry waits longer than this                                                                                                                           |
+| `SPOOL_MAX_LEASE_EXPIRIES`  | `5`            | A run whose lease expires this many times in a row without progress fails (its step keeps killing workers)                                                |
+| `SPOOL_MAX_CONNECTIONS`     | `10000`        | TCP connections one engine holds at once; more are closed on arrival                                                                                      |
+| `SPOOL_MAX_WORKER_STREAMS`  | `1000`         | Worker streams one engine serves at once; more are refused with `TOO_MANY_STREAMS` and the SDK reconnects later                                           |
+| `SPOOL_LLM_PRICES`          | `{}`           | Prices for `ctx.llm` steps, USD per million tokens: `{"claude-sonnet-5-5":{"input":3,"output":15}}`. A model without a price is recorded with no cost     |
+| `SPOOL_LOG_LEVEL`           | `info`         | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                                                                                      |
 
 The engine applies database migrations on start and stops gracefully on `SIGTERM` or `SIGINT`. If the database is unreachable, calls fail with `UNAVAILABLE` (HTTP 503); retry them with the same idempotency key.
 
@@ -172,7 +172,7 @@ Spool is early software; run it on a private network. What to know before exposi
 
 - **No TLS.** The engine speaks cleartext HTTP/1.1 and HTTP/2 and listens on `127.0.0.1` by default. To reach it from other machines, put a TLS-terminating proxy in front that forwards HTTP/2 cleartext (h2c) to the engine, such as Envoy, Caddy or nginx with `grpc_pass`, and keep `SPOOL_HOST` on a private interface. Without TLS the API key crosses the network in the clear.
 - **One API key, trusted completely.** Every call needs `SPOOL_API_KEY`, compared in constant time. Its holder can trigger runs for any tenant and, as a worker, report on any task it holds a lease for. Tenants are labels, not security boundaries (D14): give the key only to your own services and workers.
-- **Bounded per engine.** Requests are capped at 1 MiB and payloads at 256 KiB, connections at `SPOOL_MAX_CONNECTIONS` and worker streams at `SPOOL_MAX_WORKER_STREAMS`; triggers are shed with 429 past `SPOOL_MAX_QUEUE_DEPTH`. Silent connections are dropped after 10 s, idle ones after 60 s.
+- **Bounded per engine.** Requests are capped at 1 MiB and payloads at 256 KiB, connections at `SPOOL_MAX_CONNECTIONS` and worker streams at `SPOOL_MAX_WORKER_STREAMS`; triggers are shed with 429 past `SPOOL_MAX_QUEUE_DEPTH`, from the tenants holding an equal share of it or more. Silent connections are dropped after 10 s, idle ones after 60 s.
 - **Data at rest.** Run inputs, step outputs and error messages are stored as-is in Postgres, and kept until deleted (retention is planned). Errors never include stack traces, and payloads are not logged.
 
 ## Develop
