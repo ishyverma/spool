@@ -11,6 +11,7 @@ import { completeTask } from "./complete-task.js";
 import { failStep, type FailStepOutcome } from "./fail-step.js";
 import { reportStep } from "./report-step.js";
 import { sleepRun } from "./sleep-run.js";
+import { waitForEvent, type WaitOutcome } from "./wait-for-event.js";
 import type { RetryPolicy } from "../domain/retry.js";
 import type { StepError } from "../store/steps.js";
 
@@ -59,6 +60,14 @@ export interface SleepRequest extends LeaseRef {
   readonly seq: number;
   readonly name: string;
   readonly durationMs: number;
+}
+
+export interface EventWaitRequest extends LeaseRef {
+  readonly seq: number;
+  readonly name: string;
+  readonly eventName: string;
+  readonly match: JsonValue;
+  readonly timeoutMs: number;
 }
 
 export interface Completion extends LeaseRef {
@@ -150,6 +159,10 @@ export class WorkerSession {
 
   sleep(request: SleepRequest): Promise<void> {
     return sleepRun(this.deps, { ...request, workerId: this.identity.workerId });
+  }
+
+  waitForEvent(request: EventWaitRequest): Promise<WaitOutcome> {
+    return waitForEvent(this.deps, { ...request, workerId: this.identity.workerId });
   }
 
   async complete(completion: Completion): Promise<void> {

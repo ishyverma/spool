@@ -21,7 +21,15 @@ import { WorkerSession, type LeaseRef } from "../services/worker-session.js";
 import { MAX_CLAIM_BATCH } from "../store/tasks.js";
 import { Channel } from "./channel.js";
 import { toConnectError, toFailure } from "./errors.js";
-import { jsonAsValue, name, parseOrThrow, payload, text, valueAsJson } from "./validation.js";
+import {
+  jsonAsValue,
+  jsonObject,
+  name,
+  parseOrThrow,
+  payload,
+  text,
+  valueAsJson,
+} from "./validation.js";
 import { MAX_STEP_ATTEMPTS, type RetryPolicy } from "../domain/retry.js";
 import { MAX_SLEEP_MS } from "../domain/sleep.js";
 
@@ -58,6 +66,19 @@ const sleepSchema = z.object({
   seq: z.number().int().min(0),
   name,
   durationMs: z.bigint().min(0n).max(BigInt(MAX_SLEEP_MS)).transform(Number),
+});
+
+/** A wait's match is a filter, not data: 16 KiB is ample and bounds the waits row. */
+const MAX_MATCH_BYTES = 16 * 1024;
+
+const waitForEventSchema = z.object({
+  taskId,
+  attempt,
+  seq: z.number().int().min(0),
+  name,
+  eventName: name,
+  match: jsonObject(MAX_MATCH_BYTES),
+  timeoutMs: z.bigint().min(0n).max(BigInt(MAX_SLEEP_MS)).transform(Number),
 });
 
 const completionSchema = z.object({ taskId, attempt, output: payload });
@@ -321,6 +342,18 @@ async function answer(
         return { kind: { case: "ack", value: { requestId, recorded: true } } };
       } catch (error) {
         return failure(requestId, error, log.child(context), "Sleep");
+      }
+    }
+    case "waitForEvent": {
+      const { requestId } = request.value;
+      const context = { taskId: String(request.value.taskId), stepSeq: request.value.seq };
+      try {
+        const wait = parseOrThrow(waitForEventSchema, request.value);
+        const outcome = await session.waitForEvent(wait);
+        log.debug({ ...context, event: wait.eventName, outcome }, "run waiting for an event");
+        return { kind: { case: "ack", value: { requestId, recorded: true } } };
+      } catch (error) {
+        return failure(requestId, error, log.child(context), "WaitForEvent");
       }
     }
     case "completion": {

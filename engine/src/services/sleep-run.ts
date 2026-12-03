@@ -1,12 +1,12 @@
 import type { Sql } from "postgres";
-import { InvalidArgumentError, LeaseLostError, StepMismatchError } from "../domain/errors.js";
-import { classifyStepReport, MAX_STEPS_PER_RUN } from "../domain/journal.js";
+import { LeaseLostError } from "../domain/errors.js";
 import type { EngineMetrics } from "../observability/metrics.js";
-import { markRunSleeping } from "../store/runs.js";
-import { insertStep, journalPosition } from "../store/steps.js";
-import { deleteTask, lockLeasedTask } from "../store/tasks.js";
+import { markRunParked } from "../store/runs.js";
+import { insertStep } from "../store/steps.js";
+import { deleteTask } from "../store/tasks.js";
 import { withTransaction } from "../store/transaction.js";
 import { insertSleep } from "../store/waits.js";
+import { lockForNextStep } from "./next-step.js";
 
 export interface SleepRunCommand {
   readonly taskId: string;
@@ -35,35 +35,8 @@ export interface SleepRunDeps {
 export async function sleepRun(deps: SleepRunDeps, command: SleepRunCommand): Promise<void> {
   try {
     await withTransaction(deps.sql, async (tx) => {
-      const locked = await lockLeasedTask(tx, {
-        taskId: command.taskId,
-        owner: command.workerId,
-        attempt: command.attempt,
-      });
-      if (locked === undefined) throw new LeaseLostError();
+      const locked = await lockForNextStep(tx, command);
       const { runId } = locked;
-
-      const position = await journalPosition(tx, runId, command.seq);
-      const outcome = classifyStepReport(position, command);
-      switch (outcome.kind) {
-        case "mismatch":
-          throw new StepMismatchError(command.seq);
-        case "duplicate":
-          throw new InvalidArgumentError(
-            `step ${String(command.seq)} is already recorded; a recorded sleep is replayed, not started again`,
-          );
-        case "gap":
-          throw new InvalidArgumentError(
-            `seq ${String(command.seq)} skips ahead: expected step ${String(outcome.expected)}`,
-          );
-        case "too_many_steps":
-          throw new InvalidArgumentError(
-            `a run may record at most ${String(MAX_STEPS_PER_RUN)} steps`,
-          );
-        case "record":
-          break;
-      }
-
       await insertStep(tx, {
         runId,
         kind: "sleep",
@@ -73,16 +46,9 @@ export async function sleepRun(deps: SleepRunDeps, command: SleepRunCommand): Pr
         durationMs: 0,
       });
       await deleteTask(tx, command.taskId);
-      await insertSleep(tx, {
-        runId,
-        seq: command.seq,
-        tenantId: locked.tenantId,
-        queue: locked.queue,
-        workflow: locked.workflow,
-        durationMs: command.durationMs,
-      });
+      await insertSleep(tx, { ...locked, seq: command.seq, durationMs: command.durationMs });
       // A run with a task is queued or running, both of which may sleep; throwing rolls back.
-      if (!(await markRunSleeping(tx, runId))) {
+      if (!(await markRunParked(tx, runId, "sleeping"))) {
         throw new Error(`run ${runId} has a task but cannot move to sleeping`);
       }
     });

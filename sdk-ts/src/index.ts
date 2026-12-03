@@ -1,12 +1,13 @@
 export type { BackoffPolicy } from "./backoff.js";
 export type { Duration } from "./duration.js";
-export type { StepOptions, WorkflowContext } from "./context.js";
+export type { StepOptions, WaitOptions, WorkflowContext } from "./context.js";
 export {
   DisconnectedError,
   LeaseLostError,
   NonRetryableError,
   RequestFailedError,
   RunSleepingError,
+  RunWaitingError,
   SpoolError,
   StepFailedError,
   StepMismatchError,

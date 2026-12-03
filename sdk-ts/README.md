@@ -59,6 +59,32 @@ await ctx.step("charge", () =>
 
 `ctx.idempotencyKey` is `${runId}:${position}` and can only be read inside a step function.
 
+## Sleeping and waiting for events
+
+A run can pause for minutes or months without holding a worker, a lease or a connection:
+
+```ts
+await ctx.sleep("24h"); // or milliseconds; at most 365 days
+
+const answer = await ctx.waitForEvent<{ approved: boolean }>(
+  "approval",
+  { runId: ctx.runId }, // an event matches when its payload contains this object
+  { timeout: "7d" },
+);
+if (answer === null) return { status: "expired" }; // no event before the timeout
+```
+
+Both stop the run on this worker (by throwing `RunSleepingError` or `RunWaitingError`, which you should let propagate); the engine queues it again when the time passes or the event arrives, and any worker replays it to that point and goes on. Send events with `RunService.SendEvent`, for example from a webhook:
+
+```sh
+curl -H 'content-type: application/json' -H "authorization: Bearer $SPOOL_API_KEY" \
+  -d '{"tenantId":"acme","name":"approval","payload":{"runId":"01a2…","approved":true}}' \
+  http://127.0.0.1:7070/spool.v1.RunService/SendEvent
+# {"eventId":"42","resumed":1}
+```
+
+An event that arrives after the run started but before it reaches the wait is not lost: the wait takes it at once. Each run receives a given event at most once. Event payloads are JSON objects of at most 256 KiB.
+
 ## Retries
 
 ```ts

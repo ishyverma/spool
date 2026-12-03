@@ -3,7 +3,7 @@
 /* eslint-disable */
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import type { Message } from "@bufbuild/protobuf";
+import type { JsonObject, Message } from "@bufbuild/protobuf";
 import type { Value } from "@bufbuild/protobuf/wkt";
 
 /**
@@ -77,6 +77,60 @@ export declare type TriggerRunResponse = Message<"spool.v1.TriggerRunResponse"> 
 export declare const TriggerRunResponseSchema: GenMessage<TriggerRunResponse>;
 
 /**
+ * @generated from message spool.v1.SendEventRequest
+ */
+export declare type SendEventRequest = Message<"spool.v1.SendEventRequest"> & {
+  /**
+   * @generated from field: string tenant_id = 1;
+   */
+  tenantId: string;
+
+  /**
+   * Matched against the event name a run waits for.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * A JSON object, at most 256 KiB; required. A wait matches when this contains its
+   * `match` object, and receives this as the result of ctx.waitForEvent.
+   *
+   * @generated from field: google.protobuf.Struct payload = 3;
+   */
+  payload?: JsonObject | undefined;
+};
+
+/**
+ * Describes the message spool.v1.SendEventRequest.
+ * Use `create(SendEventRequestSchema)` to create a new message.
+ */
+export declare const SendEventRequestSchema: GenMessage<SendEventRequest>;
+
+/**
+ * @generated from message spool.v1.SendEventResponse
+ */
+export declare type SendEventResponse = Message<"spool.v1.SendEventResponse"> & {
+  /**
+   * @generated from field: int64 event_id = 1;
+   */
+  eventId: bigint;
+
+  /**
+   * How many waiting runs this event resumed now.
+   *
+   * @generated from field: int32 resumed = 2;
+   */
+  resumed: number;
+};
+
+/**
+ * Describes the message spool.v1.SendEventResponse.
+ * Use `create(SendEventResponseSchema)` to create a new message.
+ */
+export declare const SendEventResponseSchema: GenMessage<SendEventResponse>;
+
+/**
  * Starts and inspects workflow runs.
  *
  * @generated from service spool.v1.RunService
@@ -92,6 +146,17 @@ export declare const RunService: GenService<{
     methodKind: "unary";
     input: typeof TriggerRunRequestSchema;
     output: typeof TriggerRunResponseSchema;
+  },
+  /**
+   * Delivers an event, such as a human approval or a webhook, to the runs waiting for it
+   * (ctx.waitForEvent) and keeps it, so a run that starts waiting later still receives it.
+   *
+   * @generated from rpc spool.v1.RunService.SendEvent
+   */
+  sendEvent: {
+    methodKind: "unary";
+    input: typeof SendEventRequestSchema;
+    output: typeof SendEventResponseSchema;
   },
 }>;
 

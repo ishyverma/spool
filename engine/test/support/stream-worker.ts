@@ -1,4 +1,10 @@
-import { create, fromJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import {
+  create,
+  fromJson,
+  type JsonObject,
+  type JsonValue,
+  type MessageInitShape,
+} from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { ConnectError, createClient, type Transport } from "@connectrpc/connect";
 import {
@@ -165,6 +171,25 @@ export class StreamWorker {
   }) {
     const requestId = this.#nextRequestId++;
     this.send({ kind: { case: "sleep", value: { name: "(sleep)", ...sleep, requestId } } });
+    return this.reply(requestId);
+  }
+
+  waitForEvent(wait: {
+    taskId: bigint;
+    attempt: number;
+    seq: number;
+    eventName: string;
+    match: JsonObject;
+    timeoutMs: bigint;
+    name?: string;
+  }) {
+    const requestId = this.#nextRequestId++;
+    this.send({
+      kind: {
+        case: "waitForEvent",
+        value: { name: `(wait:${wait.eventName})`, ...wait, requestId },
+      },
+    });
     return this.reply(requestId);
   }
 

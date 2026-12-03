@@ -9,7 +9,7 @@ import { file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
  * Describes the file spool/v1/runs.proto.
  */
 export const file_spool_v1_runs = /*@__PURE__*/
-  fileDesc("ChNzcG9vbC92MS9ydW5zLnByb3RvEghzcG9vbC52MSKvAQoRVHJpZ2dlclJ1blJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhAKCHdvcmtmbG93GAIgASgJEiUKBWlucHV0GAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlEhwKD2lkZW1wb3RlbmN5X2tleRgEIAEoCUgAiAEBEhIKBXF1ZXVlGAUgASgJSAGIAQFCEgoQX2lkZW1wb3RlbmN5X2tleUIICgZfcXVldWUiNQoSVHJpZ2dlclJ1blJlc3BvbnNlEg4KBnJ1bl9pZBgBIAEoCRIPCgdjcmVhdGVkGAIgASgIMlcKClJ1blNlcnZpY2USSQoKVHJpZ2dlclJ1bhIbLnNwb29sLnYxLlRyaWdnZXJSdW5SZXF1ZXN0Ghwuc3Bvb2wudjEuVHJpZ2dlclJ1blJlc3BvbnNlIgBiBnByb3RvMw", [file_google_protobuf_struct]);
+  fileDesc("ChNzcG9vbC92MS9ydW5zLnByb3RvEghzcG9vbC52MSKvAQoRVHJpZ2dlclJ1blJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhAKCHdvcmtmbG93GAIgASgJEiUKBWlucHV0GAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlEhwKD2lkZW1wb3RlbmN5X2tleRgEIAEoCUgAiAEBEhIKBXF1ZXVlGAUgASgJSAGIAQFCEgoQX2lkZW1wb3RlbmN5X2tleUIICgZfcXVldWUiNQoSVHJpZ2dlclJ1blJlc3BvbnNlEg4KBnJ1bl9pZBgBIAEoCRIPCgdjcmVhdGVkGAIgASgIIl0KEFNlbmRFdmVudFJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEgwKBG5hbWUYAiABKAkSKAoHcGF5bG9hZBgDIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QiNgoRU2VuZEV2ZW50UmVzcG9uc2USEAoIZXZlbnRfaWQYASABKAMSDwoHcmVzdW1lZBgCIAEoBTKfAQoKUnVuU2VydmljZRJJCgpUcmlnZ2VyUnVuEhsuc3Bvb2wudjEuVHJpZ2dlclJ1blJlcXVlc3QaHC5zcG9vbC52MS5UcmlnZ2VyUnVuUmVzcG9uc2UiABJGCglTZW5kRXZlbnQSGi5zcG9vbC52MS5TZW5kRXZlbnRSZXF1ZXN0Ghsuc3Bvb2wudjEuU2VuZEV2ZW50UmVzcG9uc2UiAGIGcHJvdG8z", [file_google_protobuf_struct]);
 
 /**
  * Describes the message spool.v1.TriggerRunRequest.
@@ -24,6 +24,20 @@ export const TriggerRunRequestSchema = /*@__PURE__*/
  */
 export const TriggerRunResponseSchema = /*@__PURE__*/
   messageDesc(file_spool_v1_runs, 1);
+
+/**
+ * Describes the message spool.v1.SendEventRequest.
+ * Use `create(SendEventRequestSchema)` to create a new message.
+ */
+export const SendEventRequestSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 2);
+
+/**
+ * Describes the message spool.v1.SendEventResponse.
+ * Use `create(SendEventResponseSchema)` to create a new message.
+ */
+export const SendEventResponseSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 3);
 
 /**
  * Starts and inspects workflow runs.

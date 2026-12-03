@@ -3,7 +3,7 @@
 /* eslint-disable */
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import type { Message } from "@bufbuild/protobuf";
+import type { JsonObject, Message } from "@bufbuild/protobuf";
 import type { Value } from "@bufbuild/protobuf/wkt";
 
 /**
@@ -62,6 +62,12 @@ export declare type ConnectRequest = Message<"spool.v1.ConnectRequest"> & {
      */
     value: Sleep;
     case: "sleep";
+  } | {
+    /**
+     * @generated from field: spool.v1.WaitForEvent wait_for_event = 8;
+     */
+    value: WaitForEvent;
+    case: "waitForEvent";
   } | { case: undefined; value?: undefined };
 };
 
@@ -303,6 +309,73 @@ export declare type Sleep = Message<"spool.v1.Sleep"> & {
  * Use `create(SleepSchema)` to create a new message.
  */
 export declare const SleepSchema: GenMessage<Sleep>;
+
+/**
+ * Parks the run until an event arrives (ctx.waitForEvent) or the timeout passes. If a
+ * matching event already arrived after the run started, and this run has not used it, the
+ * step is recorded with it at once and the run is queued again; otherwise the task is
+ * given up and the run waits, holding no worker or lease. Either way the answer is an Ack,
+ * the worker stops the run, and whoever runs it next replays step `seq` from the journal:
+ * its output is the event's payload, or null if the wait timed out. Fenced like a step
+ * report; not idempotent, like a Sleep.
+ *
+ * @generated from message spool.v1.WaitForEvent
+ */
+export declare type WaitForEvent = Message<"spool.v1.WaitForEvent"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * @generated from field: int64 task_id = 2;
+   */
+  taskId: bigint;
+
+  /**
+   * @generated from field: int32 attempt = 3;
+   */
+  attempt: number;
+
+  /**
+   * Must be the next step.
+   *
+   * @generated from field: int32 seq = 4;
+   */
+  seq: number;
+
+  /**
+   * Stable across replays; checked against the journal.
+   *
+   * @generated from field: string name = 5;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string event_name = 6;
+   */
+  eventName: string;
+
+  /**
+   * A JSON object, at most 16 KiB: an event matches when its payload contains it.
+   *
+   * @generated from field: google.protobuf.Struct match = 7;
+   */
+  match?: JsonObject | undefined;
+
+  /**
+   * From 0 to 31,536,000,000 (365 days).
+   *
+   * @generated from field: int64 timeout_ms = 8;
+   */
+  timeoutMs: bigint;
+};
+
+/**
+ * Describes the message spool.v1.WaitForEvent.
+ * Use `create(WaitForEventSchema)` to create a new message.
+ */
+export declare const WaitForEventSchema: GenMessage<WaitForEvent>;
 
 /**
  * @generated from message spool.v1.StepError

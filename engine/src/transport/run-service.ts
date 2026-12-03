@@ -4,8 +4,17 @@ import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import type { AdmissionControl } from "../services/admission.js";
+import { sendEvent } from "../services/send-event.js";
 import { triggerRun, type TriggerRunCommand } from "../services/trigger-run.js";
-import { name, parseOrThrow, payload, text, valueAsJson } from "./validation.js";
+import {
+  jsonObject,
+  MAX_PAYLOAD_BYTES,
+  name,
+  parseOrThrow,
+  payload,
+  text,
+  valueAsJson,
+} from "./validation.js";
 
 const triggerRunSchema = z.object({
   tenantId: name,
@@ -13,6 +22,12 @@ const triggerRunSchema = z.object({
   queue: name.default("default"),
   idempotencyKey: text(255).optional(),
   input: payload,
+});
+
+const sendEventSchema = z.object({
+  tenantId: name,
+  name,
+  payload: jsonObject(MAX_PAYLOAD_BYTES),
 });
 
 function parseTriggerRun(request: TriggerRunRequest): TriggerRunCommand {
@@ -49,6 +64,24 @@ export function registerRunService(router: ConnectRouter, deps: RunServiceDeps):
         "run triggered",
       );
       return { runId: result.runId, created: result.created };
+    },
+    async sendEvent(request) {
+      const command = parseOrThrow(sendEventSchema, {
+        tenantId: request.tenantId,
+        name: request.name,
+        payload: request.payload,
+      });
+      const result = await sendEvent(deps.sql, command);
+      deps.logger.debug(
+        {
+          eventId: result.eventId,
+          tenantId: command.tenantId,
+          event: command.name,
+          resumed: result.resumedRunIds.length,
+        },
+        "event received",
+      );
+      return { eventId: BigInt(result.eventId), resumed: result.resumedRunIds.length };
     },
   });
 }

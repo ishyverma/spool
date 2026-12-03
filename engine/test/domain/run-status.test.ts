@@ -51,8 +51,9 @@ describe("run status transitions", () => {
     expect(statusesThatCanBecome("succeeded")).toEqual(["queued", "running"]);
   });
 
-  it("let a queued or running run sleep, and only a sleeping or waiting run be queued again", () => {
+  it("let a queued or running run park, and only a parked run be queued again", () => {
     expect(statusesThatCanBecome("sleeping")).toEqual(["queued", "running"]);
+    expect(statusesThatCanBecome("waiting")).toEqual(["queued", "running"]);
     expect(statusesThatCanBecome("queued")).toEqual(["sleeping", "waiting"]);
   });
 

@@ -138,6 +138,8 @@ export const waits = pgTable(
     tenantId: text("tenant_id").notNull(),
     queue: text("queue").notNull(),
     workflow: text("workflow").notNull(),
+    /** The journal name an event wait is recorded under when it ends. */
+    stepName: text("step_name"),
     kind: text("kind").notNull(),
     wakeAt: instant("wake_at").notNull(),
     eventName: text("event_name"),
@@ -153,6 +155,7 @@ export const waits = pgTable(
       "waits_event_check",
       sql`(${t.kind} = 'event') = (${t.eventName} IS NOT NULL) AND (${t.eventName} IS NULL) = (${t.match} IS NULL)`,
     ),
+    check("waits_step_name_check", sql`(${t.kind} = 'event') = (${t.stepName} IS NOT NULL)`),
   ],
 );
 
@@ -167,4 +170,17 @@ export const events = pgTable(
     createdAt: instant("created_at").notNull().defaultNow(),
   },
   (t) => [index("events_lookup").on(t.tenantId, t.name, t.createdAt)],
+);
+
+/**
+ * Which events each run has received, so a run never takes the same event twice: not for
+ * two waits, and not again on replay.
+ */
+export const eventDeliveries = pgTable(
+  "event_deliveries",
+  {
+    runId: uuid("run_id").notNull(),
+    eventId: bigint("event_id", { mode: "bigint" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.eventId] })],
 );

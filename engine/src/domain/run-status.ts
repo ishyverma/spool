@@ -14,11 +14,12 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 /**
  * Every legal status change, in one place. A run is queued until a worker reports its
  * first step, parks while sleeping or waiting, and goes back to queued when it wakes. A
- * queued run may sleep at once: its first step, or the first after a wake, can be a sleep.
+ * queued run may park at once: its first step, or the first after a wake, can be a sleep
+ * or a wait.
  * Terminal statuses have no way out: replaying a failed run creates a new run (D16).
  */
 const TRANSITIONS: Readonly<Record<RunStatus, readonly RunStatus[]>> = {
-  queued: ["running", "sleeping", "succeeded", "failed", "cancelled"],
+  queued: ["running", "sleeping", "waiting", "succeeded", "failed", "cancelled"],
   running: ["sleeping", "waiting", "succeeded", "failed", "cancelled"],
   sleeping: ["queued", "cancelled"],
   waiting: ["queued", "cancelled"],
