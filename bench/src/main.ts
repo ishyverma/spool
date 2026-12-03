@@ -85,6 +85,7 @@ const options: ScenarioOptions = {
     engines: settings.engines,
     concurrency: settings.concurrency,
     drainTimeoutMs: settings.drainTimeoutMs,
+    keepDatabase: process.env.BENCH_KEEP_DATABASE === "1",
     engineEnv: { SPOOL_DB_POOL_SIZE: String(settings.dbPoolSize) },
     sampleEveryMs: null,
     pgContainer,
