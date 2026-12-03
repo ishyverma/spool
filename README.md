@@ -4,6 +4,59 @@ Durable execution for AI agents on plain Postgres.
 
 **Status: early development.** Runs can be triggered and executed by workers over a bidirectional stream: steps are journalled, leases are kept alive by heartbeats and fenced, a run whose worker dies resumes on another worker with its recorded steps, failed steps are retried with backoff until they succeed or the run fails, a run can sleep for up to a year with `ctx.sleep()`, and it can wait for an approval or webhook with `ctx.waitForEvent()`, both without holding a worker. Model calls made with `ctx.llm()` are recorded with their model, tokens, latency and cost. [`examples/agent`](examples/agent/README.md) is a LangGraph-style research agent with a tool loop and a human approval, running on all of it (`make agent`). `make bench SCENARIO=throughput` runs the load harness ([bench](bench/README.md)). The TypeScript SDK runs workflows with `ctx.step()`. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
 
+## Quickstart
+
+Needs Docker, Node 24 and pnpm 12. The engine and Postgres run in Docker; the worker is the 15-line [`examples/hello`](examples/hello/src/hello.ts) workflow below.
+
+```sh
+git clone https://github.com/ishyverma/spool && cd spool
+export SPOOL_API_KEY=$(openssl rand -hex 32)
+make quickstart                  # builds the engine image; Postgres + engine on 127.0.0.1:7070
+make install && make hello       # terminal 1: a worker running the hello workflow
+```
+
+```ts
+export const hello = workflow("hello", async (ctx, input: { name: string }) => {
+  const greeting = await ctx.step("greet", () => `Hello, ${input.name}!`);
+  await ctx.sleep("5s"); // Stop the worker now and start it again: the run carries on.
+  return ctx.step("farewell", () => `${greeting} Goodbye after a durable nap.`);
+});
+```
+
+In a second terminal (with the same `SPOOL_API_KEY`), start a run:
+
+```sh
+curl -H 'content-type: application/json' -H "authorization: Bearer $SPOOL_API_KEY" \
+  -d '{"tenantId":"acme","workflow":"hello","input":{"name":"Ada"}}' \
+  http://127.0.0.1:7070/spool.v1.RunService/TriggerRun
+```
+
+The worker prints `run sleeping`. Stop it with Ctrl+C during the sleep, run `make hello` again, and it prints `run completed`: the recorded first step is not run again. See the journal with `docker compose -f deploy/compose.yaml exec postgres psql -U spool -c "SELECT seq, name, kind FROM steps ORDER BY started_at"`. Stop everything with `docker compose -f deploy/compose.yaml --profile quickstart down`.
+
+## How it works
+
+```text
+ your app ── HTTP/JSON or gRPC ──┐            ┌── webhooks, approvals (SendEvent)
+                                 ▼            ▼
+              ┌──────────────────────────────────────────────┐
+              │ Spool engine × N (TypeScript, stateless)      │
+              │  API · claims (SKIP LOCKED) · reaper · waker  │
+              └──────────┬──────────────────────┬────────────┘
+                 SQL     │                      │  one bidirectional stream per worker
+              ┌──────────▼──────────┐   ┌───────▼──────────────────────────┐
+              │ PostgreSQL          │   │ workers × M (TypeScript SDK)     │
+              │ runs, steps journal │   │ replay the journal, run the next │
+              │ tasks (hot queue)   │   │ ctx.step / ctx.llm, heartbeat    │
+              │ waits, events       │   └───────┬──────────────────────────┘
+              └─────────────────────┘           ▼ tools, models, APIs (with ctx.idempotencyKey)
+```
+
+- **At-least-once steps:** every finished step is recorded with the next state change in one Postgres transaction; a run whose worker dies resumes on another from its last recorded step.
+- **Fencing:** a worker holds a run under a lease and an attempt number; a late worker whose lease expired is refused, never applied.
+- **Effectively-once effects:** `ctx.idempotencyKey` is the same on every try of a step, so an API that deduplicates (payments, email) applies the effect once. Spool does not claim exactly-once execution.
+- **Nothing in memory:** the engine keeps no state Postgres does not have; any engine process can die at any time, and leases, sleeps and waits use the database clock.
+- **Backpressure:** workers pull only as many runs as they have free slots, and the API sheds load with 429 instead of accepting work it cannot run.
+
 ## Results
 
 Baseline, measured on a laptop (Apple M3, Postgres 18 in Docker Desktop), before any throughput work. Method, raw data and what limits each number: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
@@ -18,9 +71,9 @@ Baseline, measured on a laptop (Apple M3, Postgres 18 in Docker Desktop), before
 
 These are the starting point for M6 (batching, group commit, LISTEN/NOTIFY), which will be measured the same way against the PRD targets (2,000 steps/s, p99 under 50 ms).
 
-## Run it locally
+## Run from source
 
-Requires Node 24, pnpm 12 and Docker.
+Requires Node 24, pnpm 12 and Docker. The engine runs from source against Postgres in Docker:
 
 ```sh
 make install

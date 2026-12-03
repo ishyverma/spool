@@ -44,9 +44,11 @@
 
 - M5 step 2: baseline numbers ([docs/BENCHMARKS.md](BENCHMARKS.md), results under `bench/results/`). On the laptop setup (D23), one engine sustains 484 steps/s and falls behind at 1,000; enqueue-to-start p50 is 141 ms and p99 255 ms at 50% load, set by the 250 ms poll; step ack p50 12 ms. No CPU is saturated (engine 38% of a core, Postgres 53% of one of 8). Two diagnostic runs at the failing load showed why: `synchronous_commit=off` made it sustainable and a 4× pool helped less, so the limit is one WAL flush per step transaction, the PRD's stage 1, fixed by batching in M6. Measuring found and fixed a harness bug: results were marked dirty because of untracked earlier results (now only changed tracked files count). The harness now keeps every run's log next to the medians. The README has a results table with these numbers only.
 
+- M5 step 3: the quickstart (PRD: a first durable run in under 10 minutes). `deploy/Dockerfile` builds the engine image (multi-stage, runtime dependencies only, 274 MB, runs as the unprivileged `node` user); Compose runs it under a `quickstart` profile, so `make up` still starts only Postgres; `make quickstart` and `make hello` (a 15-line worker, `examples/hello`, a step, a 5 s sleep, a step). The README leads with the quickstart, an architecture diagram and the guarantees in five lines. Checked by hand on the built image in an isolated Compose project: the stack came up healthy in 28 s (base images cached), a run went to sleeping, its worker was stopped, a new worker finished it, and the journal held each step once; the hello workflow has an end-to-end test of the same restart. The first image carried all dev tooling (562 MB): a production re-install over the full tree does not remove it, so the build now installs production dependencies fresh.
+
 ## Next
 
-- M5 step 3: a quickstart a new user finishes in under 10 minutes (PRD target): an engine image (`deploy/Dockerfile`, multi-stage, non-root) and a Compose service, so `docker compose up` starts Postgres and the engine; the README quickstart (start, trigger, run a 15-line worker, see it finish) and an architecture diagram with the guarantees in five lines; checked by building the image and running the quickstart against it.
+- M5 step 4: tag v0.1 (PRD M5). Check the whole repository at the tagged commit (lint, typecheck, the full suite, the quickstart image builds), write `docs/RELEASE-0.1.md` (what v0.1 does and does not guarantee, the measured baseline, known limits), and push an annotated tag `v0.1.0`.
 
 ## Not verified
 
@@ -58,7 +60,7 @@
 - `maxAttempts` comes from the worker with each failure; a worker running older code can change a step's limit mid-run.
 - A failure report is not idempotent: a resend after a lost reply gets `LEASE_LOST`, which the SDK logs as possibly applied (D66).
 - Workflow code that ignores `ctx.signal` keeps running after its lease is lost; only its reports are stopped.
-- The SDK is not published: it depends on the private `@spool/proto` workspace package (M8).
+- The SDK is not published: it depends on the private `@spool/proto` workspace package (M8), so the quickstart's worker runs from a clone of the repository.
 - Each stream polls for work on its own (every 250 ms when idle); with many idle workers that is one claim query per worker per interval. A shared claimer per engine and LISTEN/NOTIFY wake-ups come with throughput work (M6).
 - Tasks claimed for a worker whose connection drops at that moment are not delivered; their leases expire after 30 s.
 - A claim ships whole journals: up to 1,000 steps of up to 256 KiB each per run (D53). Large journals are not bounded per response yet.
