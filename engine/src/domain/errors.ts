@@ -80,6 +80,20 @@ export class TooManyStreamsError extends SpoolError {
   }
 }
 
+/**
+ * Postgres aborted the transaction to resolve a conflict with another (a deadlock or a
+ * serialization failure). Nothing was applied, and the same request can be sent again.
+ */
+export class TransactionConflictError extends SpoolError {
+  override readonly name = "TransactionConflictError";
+  override readonly code = "TRANSACTION_CONFLICT";
+  override readonly retryable = true;
+
+  constructor(options: { readonly cause: unknown }) {
+    super("the request conflicted with another and was not applied; send it again", options);
+  }
+}
+
 /** The database could not be reached or dropped the connection; retrying may succeed. */
 export class DatabaseUnavailableError extends SpoolError {
   override readonly name = "DatabaseUnavailableError";

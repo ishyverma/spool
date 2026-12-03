@@ -9,6 +9,7 @@ import { createMetrics } from "../../src/observability/metrics.js";
 import { claimTasksForWorker, type TaskAssignment } from "../../src/services/claim-tasks.js";
 import { reportStep, reportSteps, type ReportStepCommand } from "../../src/services/report-step.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
+import { renewLeases } from "../../src/store/tasks.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
 
 let db: TestDatabase;
@@ -160,6 +161,40 @@ describe("a batch of step reports", () => {
           ),
         );
         expect(batches.filter((b) => b.status === "rejected")).toEqual([]);
+      }
+    },
+  );
+
+  it(
+    "never deadlocks with heartbeats renewing the same leases in other orders",
+    { timeout: 120_000 },
+    async () => {
+      const tasks = await claimed(200);
+      await reportSteps(
+        deps(),
+        tasks.map((task) => report(task)),
+      );
+      const shuffled = () => tasks.toSorted(() => Math.random() - 0.5);
+      const heartbeat = () =>
+        renewLeases(
+          db.sql,
+          "worker-1",
+          shuffled().map((task) => ({ taskId: task.taskId, attempt: task.attempt })),
+          LEASE_MS,
+        );
+
+      // Heartbeats and step-report batches racing over the same rows, as under load.
+      for (let round = 0; round < 5; round++) {
+        const outcomes = await Promise.allSettled([
+          ...Array.from({ length: 6 }, heartbeat),
+          ...Array.from({ length: 6 }, () =>
+            reportSteps(
+              deps(),
+              shuffled().map((task) => report(task)),
+            ),
+          ),
+        ]);
+        expect(outcomes.filter((o) => o.status === "rejected")).toEqual([]);
       }
     },
   );

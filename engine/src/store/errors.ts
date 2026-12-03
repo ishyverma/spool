@@ -23,6 +23,21 @@ const UNAVAILABLE_CODES = new Set([
   "ETIMEDOUT",
 ]);
 
+/**
+ * Postgres aborted the transaction because of a conflict with another one (deadlock
+ * detected, or a serialization failure): the same transaction can succeed if run again.
+ */
+const CONFLICT_CODES = new Set(["40P01", "40001"]);
+
+export function isTransactionConflict(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    CONFLICT_CODES.has(error.code)
+  );
+}
+
 export function isDatabaseUnavailable(error: unknown): boolean {
   return (
     error instanceof Error &&
