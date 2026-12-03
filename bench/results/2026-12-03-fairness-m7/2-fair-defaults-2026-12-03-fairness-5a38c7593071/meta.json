@@ -1,0 +1,40 @@
+{
+  "scenario": "fairness",
+  "date": "2026-12-03T18:59:04.176Z",
+  "commit": "5a38c7593071",
+  "dirty": false,
+  "hardware": {
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 8,
+    "os": "darwin 27.2.0 arm64",
+    "dockerCpus": 8
+  },
+  "node": "v24.22.2",
+  "postgres": {
+    "checkpoint_timeout": "300",
+    "fsync": "on",
+    "max_connections": "500",
+    "max_wal_size": "1024",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "settings": {
+    "durationMs": 60000,
+    "warmupMs": 2000,
+    "stepsPerRun": 10,
+    "stepMs": 0,
+    "workers": 4,
+    "engines": 1,
+    "concurrency": 64,
+    "repeats": 3,
+    "dbPoolSize": 10,
+    "drainTimeoutMs": 300000,
+    "backlogRuns": 100000,
+    "smallTenants": 50,
+    "smallRunsPerSec": 1
+  },
+  "notes": "M7 fairness after D101 (claims take turns across tenants) and D102 (a full queue sheds only the tenants holding it). PRD defaults: 4 workers, a 100,000-run backlog. 1 engine, 64 slots per worker, 10 no-op steps per run. Laptop (8 GiB): PostgreSQL 18 in Docker Desktop capped at 1.5 GiB."
+}
