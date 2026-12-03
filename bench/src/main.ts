@@ -1,3 +1,4 @@
+import { killChildrenOnSignals } from "@spool/chaos/harness/processes";
 import postgres from "postgres";
 import { serverSettings } from "./database.js";
 import { runPoint, type PointResult } from "./point.js";
@@ -33,6 +34,9 @@ function list(name: string, fallback: readonly number[]): number[] {
   }
   return values;
 }
+
+// Ctrl+C or SIGTERM stops every engine and worker the benchmark started.
+killChildrenOnSignals();
 
 const scenario = process.argv[2];
 const adminUrl = process.env.DATABASE_URL;
