@@ -34,9 +34,14 @@ function post(
   });
 }
 
-export interface LoadOptions {
+export interface LoadTarget {
   readonly url: string;
   readonly apiKey: string;
+}
+
+export interface LoadOptions {
+  /** Engines to trigger runs on, in turn. */
+  readonly targets: readonly LoadTarget[];
   readonly workflow: string;
   readonly input: unknown;
   /** Runs triggered per second, on a fixed schedule. */
@@ -64,7 +69,11 @@ export interface LoadResult {
  * application would.
  */
 export async function generateLoad(options: LoadOptions): Promise<LoadResult> {
-  const endpoint = new URL(`${options.url}/spool.v1.RunService/TriggerRun`);
+  if (options.targets.length === 0) throw new RangeError("at least one target is needed");
+  const endpoints = options.targets.map((target) => ({
+    url: new URL(`${target.url}/spool.v1.RunService/TriggerRun`),
+    headers: { "content-type": "application/json", authorization: `Bearer ${target.apiKey}` },
+  }));
   // Keep-alive connections, as an application's HTTP client would keep them.
   const agent = new Agent({ keepAlive: true, maxSockets: options.maxInFlight });
   const body = JSON.stringify({
@@ -72,20 +81,19 @@ export async function generateLoad(options: LoadOptions): Promise<LoadResult> {
     workflow: options.workflow,
     input: options.input,
   });
-  const headers = {
-    "content-type": "application/json",
-    authorization: `Bearer ${options.apiKey}`,
-  };
   const counts = { accepted: 0, shed: 0, failed: 0, dropped: 0 };
   const pending = new Set<Promise<void>>();
   const total = Math.round((options.ratePerSec * options.durationMs) / 1000);
   const started = performance.now();
   let sent = 0;
 
-  const fire = () => {
+  const fire = (n: number) => {
+    // Round-robin over the engines, as a load balancer in front of them would.
+    const target = endpoints[n % endpoints.length];
+    if (target === undefined) return;
     const call = (async () => {
       try {
-        const status = await post(endpoint, agent, headers, body);
+        const status = await post(target.url, agent, target.headers, body);
         if (status >= 200 && status < 300) counts.accepted++;
         else if (status === 429) counts.shed++;
         else counts.failed++;
@@ -102,7 +110,7 @@ export async function generateLoad(options: LoadOptions): Promise<LoadResult> {
     const dueNow = Math.min(total, Math.floor((elapsed * options.ratePerSec) / 1000) + 1);
     for (; sent < dueNow; sent++) {
       if (pending.size >= options.maxInFlight) counts.dropped++;
-      else fire();
+      else fire(sent);
     }
     // The next trigger's due time, so the schedule holds without busy-waiting.
     const nextAt = (sent * 1000) / options.ratePerSec;
