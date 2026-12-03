@@ -1,0 +1,30 @@
+{
+  "backlog": {
+    "accepted": 100000,
+    "shed": 0,
+    "ms": 48229.081374999994
+  },
+  "small": {
+    "load": {
+      "due": 3000,
+      "accepted": 3000,
+      "shed": 0,
+      "failed": 0,
+      "dropped": 0
+    },
+    "runs": 3000,
+    "unstarted": 0,
+    "lagMs": {
+      "count": 3000,
+      "p50": 68.134,
+      "p95": 171.709,
+      "p99": 494.224,
+      "max": 824.9490000000001
+    }
+  },
+  "noisy": {
+    "stepsPerSec": 5813.557062636429,
+    "leftAtEnd": 65296
+  },
+  "engineErrors": 0
+}

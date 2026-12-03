@@ -61,15 +61,16 @@ The worker prints `run sleeping`. Stop it with Ctrl+C during the sleep, run `mak
 
 Measured on a laptop (Apple M3, Postgres 18 in Docker Desktop) with `make bench`; method, raw data, every change's effect and what limits each number: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Measure                          | Now (`5db3755`)                                                                                                                         | 0.1 baseline                            |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Sustained throughput, one engine | **9,907 steps/s**                                                                                                                       | 484 steps/s                             |
-| Enqueue-to-start at 50% load     | **p50 5.1 ms, p99 10.2 ms**                                                                                                             | p50 141 ms, p99 255 ms                  |
-| Step-to-step ack at 50% load     | p50 5.7 ms, p99 10.5 ms                                                                                                                 | p50 12 ms, p99 37 ms                    |
-| What limits it                   | the single engine process (83% of a core at the plateau)                                                                                | one request at a time per worker stream |
-| Scale-out on one laptop          | 2 engines: 11,080 steps/s (1.12×); 4 engines lower: one shared machine, and group commit batches thinner per engine                     | not measured                            |
-| Soak, 7.5 minutes at 50% load    | no throughput decay; `tasks` under 23 MiB while history grew 14×; tail set by the laptop's swapping (p99 18.6 ms when it swapped least) | not measured                            |
-| Chaos (CI, every push)           | `kill -9` of workers mid-run and paused zombie workers: 0 lost steps, 0 duplicate effects                                               | same                                    |
+| Measure                                            | Now (`5db3755`)                                                                                                                         | 0.1 baseline                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Sustained throughput, one engine                   | **9,907 steps/s**                                                                                                                       | 484 steps/s                                          |
+| Enqueue-to-start at 50% load                       | **p50 5.1 ms, p99 10.2 ms**                                                                                                             | p50 141 ms, p99 255 ms                               |
+| Step-to-step ack at 50% load                       | p50 5.7 ms, p99 10.5 ms                                                                                                                 | p50 12 ms, p99 37 ms                                 |
+| What limits it                                     | the single engine process (83% of a core at the plateau)                                                                                | one request at a time per worker stream              |
+| Scale-out on one laptop                            | 2 engines: 11,080 steps/s (1.12×); 4 engines lower: one shared machine, and group commit batches thinner per engine                     | not measured                                         |
+| Soak, 7.5 minutes at 50% load                      | no throughput decay; `tasks` under 23 MiB while history grew 14×; tail set by the laptop's swapping (p99 18.6 ms when it swapped least) | not measured                                         |
+| Fairness: 50 small tenants behind a 100k-run burst | start p50 68 ms, p99 494 ms; none shed with the queue full                                                                              | p50 55 s, p99 67 s; a third shed with the queue full |
+| Chaos (CI, every push)                             | `kill -9` of workers mid-run and paused zombie workers: 0 lost steps, 0 duplicate effects                                               | same                                                 |
 
 Both PRD performance targets are met on this laptop: 2,000 steps/s, and enqueue-to-start p50 under 10 ms and p99 under 50 ms at 50% load. M6 continues with batched heartbeats, several engines behind PgBouncer, and table hygiene, each measured the same way.
 

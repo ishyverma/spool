@@ -64,10 +64,12 @@
 
 - M7 step 1: fair scheduling across tenants (F12, D101). The claim takes turns: up to `limit` tenants with queued work, from where this engine left off on the queue, each giving an equal share. Its cost follows the claim size, as cheap as the old claim on the same data (docs/QUERY_PLANS.md). Proven by store tests (a 500-task tenant first in order gets one turn like the others) and through the engine (a small tenant's run starts within two tasks behind a 300-run backlog); both fail without the mechanism.
 
+- M7 step 1, second half: fair admission and the fairness benchmark. Once the queue is full, admission sheds only the tenants holding an equal share of it (D102). The `fairness` scenario (`make bench SCENARIO=fairness`) queues a noisy tenant's 100k-run backlog while 50 small tenants trigger one run a second: their runs started at p50 68 ms and p99 494 ms, against 55 s and 67 s with claims in queue order; with the queue held full, none were shed, against 962 of 3,000 with the old admission rule (docs/BENCHMARKS.md, Fairness).
+
 ## Next
 
-- M7 step 1, second half: the fairness benchmark (PRD: one tenant enqueues 100k runs while 50 tenants send one run a second each; small-tenant enqueue-to-start latency), measured before and after D101.
-- Then concurrency limits (F10) and token-bucket rate limits (F11).
+- M7 step 2: concurrency limits (F10). A run may carry a concurrency key; an operator sets a key's maximum running runs; the claim never leases past it, counted from leased tasks so nothing can drift, and a lease ending on a keyed run wakes the queue.
+- M7 step 3: token-bucket rate limits (F11) for model calls.
 
 ## Not verified
 
