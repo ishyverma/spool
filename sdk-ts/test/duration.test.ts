@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { MAX_DURATION_MS, toMilliseconds, type Duration } from "../src/duration.js";
+import { MAX_DURATION_MS, parseDuration, toMilliseconds, type Duration } from "../src/duration.js";
 
 describe("toMilliseconds", () => {
   it.each<[Duration, number]>([
@@ -40,5 +40,19 @@ describe("toMilliseconds", () => {
         expect(toMilliseconds(text)).toBe(toMilliseconds(ms));
       }),
     );
+  });
+});
+
+describe("parseDuration", () => {
+  it.each([
+    ["1500", 1500],
+    ["30s", 30_000],
+    ["24h", 86_400_000],
+  ])("reads %s as %d ms", (text, ms) => {
+    expect(parseDuration(text)).toBe(ms);
+  });
+
+  it.each(["", "1.5", "soon", "-3s", "366d"])('refuses "%s"', (text) => {
+    expect(() => parseDuration(text)).toThrow(RangeError);
   });
 });

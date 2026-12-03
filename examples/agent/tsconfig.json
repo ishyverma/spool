@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // The tests run the engine in-process through its test support, whose global setup
+  // declares the context those helpers inject.
+  "include": ["src", "test", "../../engine/test/support/global-setup.ts"]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@spool/example-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.16.0",
+    "@spool/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "pino": "10.4.0"
+  }
+}
