@@ -12,6 +12,10 @@ No. Nothing that talks over a network can be. Spool gives at-least-once executio
 
 What it cannot cover: an external API that accepts no idempotency key. A retry after a lost reply can repeat that effect.
 
+## How do you know there are no lost steps or duplicate effects?
+
+A chaos harness runs the real engine and SDK worker processes and kills a random worker with `kill -9` at an interval, or freezes one past its lease and resumes it. Every step records its effect with a separate ledger service under `ctx.idempotencyKey`. A checker then compares Spool's database with the ledger for every run: it succeeded with the right output, its journal is complete, and each step's effect is in the ledger exactly once. Short runs are part of CI; `make chaos-long` kills a worker every 2 s, 1,000 times.
+
 ## What happens if a worker pauses for two minutes and then finishes?
 
 Its lease expires, every engine's reaper loop (every 500 ms by default) returns the task to the queue, another worker claims it, and the claim increments `attempt`, the fencing token. The late worker's completion must match its owner, its attempt and a lease that has not expired; it matches nothing, is discarded, and is counted in `spool_fenced_completions_total`. The worker gets `FAILED_PRECONDITION` and drops the task. With the SDK it usually stops sooner: its next heartbeat names the lease as lost, the run's `ctx.signal` aborts, and the run stops before its next step. The check and the run's move to succeeded are one transaction, so a run can never be finished by an older attempt after a newer one has claimed it; a chaos test with 1 ms leases and killed connections shows this with a database-side ledger.

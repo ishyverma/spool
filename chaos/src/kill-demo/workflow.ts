@@ -1,6 +1,7 @@
 import { workflow, type WorkflowContext } from "@spool/sdk";
-import { WORKFLOW, type StepName, type WorkerEvent } from "./events.js";
-import { callApi } from "./fake-api.js";
+import type { WorkerEvent } from "../harness/events.js";
+import { recordEffect } from "../harness/ledger.js";
+import { WORKFLOW, type StepName } from "./steps.js";
 
 export interface ReportInput {
   readonly topic: string;
@@ -46,7 +47,7 @@ export function reportWorkflow({ worker, stepMs, apiUrl, emit }: WorkflowSetting
     const summary = await step("summarize", async () => {
       // The effect happens at the start of the step, so a worker killed mid-step has
       // already paid for it: the case idempotency keys exist for.
-      await callApi(apiUrl, ctx.idempotencyKey);
+      await recordEffect(apiUrl, ctx.idempotencyKey, { summarize: input.topic });
       return `${String(sources.length)} sources on ${input.topic}`;
     });
     return step("write-report", () => ({ topic: input.topic, summary }));
