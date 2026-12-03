@@ -239,6 +239,32 @@ describe("reaper", () => {
     }
   });
 
+  it("announces released leases as claimable work, and stays quiet when none expired", async () => {
+    const queue = `q-${randomUUID()}`;
+    let announced = 0;
+    const reaper = startReaper({
+      sql: db.sql,
+      intervalMs: 3_600_000,
+      metrics: createMetrics(),
+      logger: silent,
+      onClaimable: () => {
+        announced += 1;
+      },
+    });
+    try {
+      // Other tests' leases may expire in this shared database: first sweep those away.
+      await reaper.sweep();
+      announced = 0;
+      expect(await reaper.sweep()).toBe(0);
+      expect(announced).toBe(0);
+      await seedLeased(db.sql, queue, 3, -1);
+      expect(await reaper.sweep()).toBe(3);
+      expect(announced).toBe(1);
+    } finally {
+      await reaper.stop();
+    }
+  });
+
   it("stops promptly even when the next sweep is an hour away", async () => {
     const reaper = startReaper({
       sql: db.sql,

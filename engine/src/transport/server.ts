@@ -13,6 +13,7 @@ import { registerRunService } from "./run-service.js";
 import { MAX_PAYLOAD_BYTES } from "./validation.js";
 import { registerWorkerService } from "./worker-service.js";
 import type { LlmPrices } from "../domain/llm.js";
+import type { TaskNotifier } from "../services/notifier.js";
 import type { Wakeups } from "../services/wakeups.js";
 import type { RetryPolicy } from "../domain/retry.js";
 
@@ -58,6 +59,8 @@ export interface ServerOptions {
   readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
   /** Where idle worker streams wait for work; fed by the engine's LISTEN connection. */
   readonly wakeups: Wakeups;
+  /** Announces claimable tasks to this engine's streams and to other engines (D98). */
+  readonly notifier: TaskNotifier;
 }
 
 export interface RunningServer {
@@ -84,6 +87,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         sql: options.sql,
         admission: options.admission,
         logger: options.logger,
+        notifier: options.notifier,
       });
       registerWorkerService(router, {
         sql: options.sql,
@@ -98,6 +102,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         llmPrices: options.llmPrices,
         groupCommit: options.groupCommit,
         wakeups: options.wakeups,
+        notifier: options.notifier,
       });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.

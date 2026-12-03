@@ -13,6 +13,8 @@ const MAX_BATCHES_PER_SWEEP = 20;
 
 export interface ReaperOptions {
   readonly sql: Queryable;
+  /** Told when leases went back to the queue, so idle streams can claim them (D98). */
+  readonly onClaimable?: () => void;
   readonly intervalMs: number;
   readonly metrics: EngineMetrics;
   readonly logger: Logger;
@@ -70,7 +72,10 @@ export function startReaper(options: ReaperOptions): Reaper {
       if (ids.length < batchSize) break;
     }
     // Ids are not logged: a mass crash would make one huge line. The count says enough.
-    if (released > 0) logger.info({ released }, "expired leases returned to the queue");
+    if (released > 0) {
+      logger.info({ released }, "expired leases returned to the queue");
+      options.onClaimable?.();
+    }
     return released;
   };
 

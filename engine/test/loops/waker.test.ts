@@ -61,6 +61,31 @@ describe("waker", () => {
     expect(await sleeperState(db.sql, queue)).toEqual({ waiting: 0, tasks: 25, distinctRuns: 25 });
   });
 
+  it("announces woken runs as claimable work, and stays quiet when none were due", async () => {
+    const queue = `q-${randomUUID()}`;
+    let announced = 0;
+    const waker = startWaker({
+      sql: db.sql,
+      intervalMs: 3_600_000,
+      metrics: createMetrics(),
+      logger: silent,
+      onClaimable: () => {
+        announced += 1;
+      },
+    });
+    try {
+      await waker.sweep();
+      announced = 0;
+      expect(await waker.sweep()).toBe(0);
+      expect(announced).toBe(0);
+      await seedSleepers(db.sql, queue, 4, -1);
+      expect(await waker.sweep()).toBe(4);
+      expect(announced).toBe(1);
+    } finally {
+      await waker.stop();
+    }
+  });
+
   it("stops promptly, without waiting for its next tick", async () => {
     const waker = startWaker({
       sql: db.sql,
