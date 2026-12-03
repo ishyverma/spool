@@ -24,7 +24,7 @@ export interface FairnessConfig extends Pick<
   | "engineEnv"
   | "keepDatabase"
 > {
-  /** Runs the noisy tenant queues before the small tenants start (PRD: 100k). */
+  /** Runs the noisy tenant queues, starting with the small tenants' load (PRD: 100k). */
   readonly backlogRuns: number;
   /** Small tenants, each triggering at `smallRunsPerSec` (PRD: 50 at 1 run/s). */
   readonly smallTenants: number;
@@ -55,9 +55,10 @@ export interface FairnessResult {
 }
 
 /**
- * The PRD's fairness scenario: one tenant queues a backlog, then many small tenants each
- * trigger a run a second while it drains. Measures whether the small tenants' runs start
- * promptly (enqueue-to-start) and what the noisy tenant still gets done meanwhile.
+ * The PRD's fairness scenario: one tenant queues a backlog as fast as the engine takes it
+ * while many small tenants each trigger a run a second. Measures whether the small
+ * tenants' runs are admitted and start promptly (enqueue-to-start), and what the noisy
+ * tenant still gets done meanwhile.
  */
 export async function runFairness(config: FairnessConfig): Promise<FairnessResult> {
   const db = await createBenchDatabase(config.adminUrl);
@@ -69,7 +70,10 @@ export async function runFairness(config: FairnessConfig): Promise<FairnessResul
     if (first === undefined) throw new RangeError("at least one engine is needed");
     const input = { steps: config.stepsPerRun, stepMs: config.stepMs };
 
-    const backlog = await enqueueBacklog({
+    // The burst arrives while the small tenants trigger, as it would in production: the
+    // noisy tenant keeps the queue as full as admission lets it during their whole load.
+    const windowStart = await now(db.sql);
+    const backlogDone = enqueueBacklog({
       target: first,
       workflow: BENCH_WORKFLOW,
       input,
@@ -78,8 +82,6 @@ export async function runFairness(config: FairnessConfig): Promise<FairnessResul
       concurrency: 64,
       timeoutMs: 600_000,
     });
-
-    const windowStart = await now(db.sql);
     const load = await generateLoad({
       targets,
       workflow: BENCH_WORKFLOW,
@@ -92,6 +94,7 @@ export async function runFairness(config: FairnessConfig): Promise<FairnessResul
     const windowEnd = await now(db.sql);
     const [left] = await db.sql<{ count: number }[]>`
       SELECT count(*)::int AS count FROM tasks WHERE tenant_id = ${NOISY_TENANT}`;
+    const backlog = await backlogDone;
 
     let unstarted = Number.NaN;
     try {
@@ -193,7 +196,7 @@ export async function writeFairnessResults(
 Commit \`${meta.commit}\`${meta.dirty ? " (with uncommitted changes)" : ""}, ${meta.date}.
 ${meta.hardware.cpu}, ${String(meta.hardware.cores)} cores, ${String(meta.hardware.memoryGiB)} GiB, ${meta.hardware.os}; Node ${meta.node}; PostgreSQL ${meta.postgres.server_version ?? "?"}.
 ${meta.notes === "" ? "" : `\n${meta.notes}\n`}
-The noisy tenant queued ${String(backlog.accepted)} runs in ${(backlog.ms / 1000).toFixed(1)} s (${String(backlog.shed)} triggers shed and retried). Then ${String(meta.settings.smallTenants ?? "?")} small tenants triggered ${String(meta.settings.smallRunsPerSec ?? "?")} run/s each for ${(Number(meta.settings.durationMs) / 1000).toFixed(0)} s.
+While ${String(meta.settings.smallTenants ?? "?")} small tenants triggered ${String(meta.settings.smallRunsPerSec ?? "?")} run/s each for ${(Number(meta.settings.durationMs) / 1000).toFixed(0)} s, the noisy tenant queued ${String(backlog.accepted)} runs as fast as the engine took them, in ${(backlog.ms / 1000).toFixed(1)} s (${String(backlog.shed)} of its triggers shed and retried).
 
 | Small tenants' runs | Accepted | Shed (429) | Never started | Start p50 | p95 | p99 | max |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
