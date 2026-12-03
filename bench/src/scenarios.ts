@@ -8,6 +8,8 @@ export interface ScenarioOptions {
   /** Each point runs this many times and the median run (by throughput) is kept. */
   readonly repeats: number;
   readonly log: (line: string) => void;
+  /** Measures one point; the real engine and workers unless a test supplies its own. */
+  readonly runPoint?: (config: PointConfig) => Promise<PointResult>;
 }
 
 /**
@@ -41,7 +43,7 @@ async function measured(
 ): Promise<{ readonly median: PointResult; readonly all: readonly PointResult[] }> {
   const all: PointResult[] = [];
   for (let repeat = 1; repeat <= options.repeats; repeat++) {
-    const result = await runPoint({ ...options.point, ratePerSec });
+    const result = await (options.runPoint ?? runPoint)({ ...options.point, ratePerSec });
     options.log(
       `${String(ratePerSec)} runs/s (#${String(repeat)}): ${result.stepsPerSec.toFixed(0)} steps/s, ` +
         `p99 start ${result.dispatchLagMs.p99.toFixed(1)} ms, p99 step ack ${result.stepGapMs.p99.toFixed(1)} ms, ` +

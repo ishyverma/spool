@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, inject, it } from "vitest";
-import { runPoint, type PointResult } from "../src/point.js";
+import { runPoint, type PointConfig, type PointResult } from "../src/point.js";
 import {
   hasUncommittedChanges,
   limitingFactor,
@@ -13,7 +13,7 @@ import {
   writeResults,
   type RunMeta,
 } from "../src/report.js";
-import { overloadReason, throughput, withinLatency } from "../src/scenarios.js";
+import { overloadReason, throughput, withinLatency, type PointSettings } from "../src/scenarios.js";
 import { percentiles } from "../src/stats.js";
 
 /** A synthetic point for the pure parts: the report, the chart and the capacity rule. */
@@ -145,7 +145,7 @@ describe("the harness against a real engine", () => {
       warmupMs: 1000,
       stepsPerRun: 5,
       stepMs: 0,
-      workers: 2,
+      workers: 1,
       concurrency: 16,
       drainTimeoutMs: 20_000,
       engineEnv: {},
@@ -160,30 +160,76 @@ describe("the harness against a real engine", () => {
     expect(result.stepsPerSec).toBeGreaterThan(0);
     expect(result.cpu.engine).toBeGreaterThan(0);
   });
+});
 
-  it("ramps a throughput scenario and writes its results", async () => {
+describe("the throughput ramp", () => {
+  const settings: PointSettings = {
+    adminUrl: "unused",
+    durationMs: 10_000,
+    warmupMs: 2000,
+    stepsPerRun: 10,
+    stepMs: 0,
+    workers: 1,
+    concurrency: 8,
+    drainTimeoutMs: 1000,
+    engineEnv: {},
+    pgContainer: null,
+  };
+
+  /** A fake engine: keeps up to 300 runs/s, fast up to 100, falls behind above 300. */
+  function fakeRun(config: PointConfig): Promise<PointResult> {
+    const rate = config.ratePerSec;
+    return Promise.resolve(
+      point({
+        ratePerSec: rate,
+        offeredStepsPerSec: rate * 10,
+        stepsPerSec: rate * 10,
+        dispatchLagMs: percentiles(rate <= 100 ? [5, 40] : [5, 400]),
+        drainMs: rate <= 300 ? 50 : 5000,
+      }),
+    );
+  }
+
+  it("stops at the first rate it cannot sustain and names the best loads, measuring each point repeats times", async () => {
+    const seen: number[] = [];
+    const result = await throughput([50, 100, 200, 300, 400, 600], 100, {
+      repeats: 3,
+      log: () => undefined,
+      point: settings,
+      runPoint: (config) => {
+        seen.push(config.ratePerSec);
+        return fakeRun(config);
+      },
+    });
+
+    expect(seen).toEqual([50, 50, 50, 100, 100, 100, 200, 200, 200, 300, 300, 300, 400, 400, 400]);
+    expect(result.points.map((p) => p.ratePerSec)).toEqual([50, 100, 200, 300, 400]);
+    expect(result.maxSustained?.ratePerSec).toBe(300);
+    expect(result.maxWithinLatency?.ratePerSec).toBe(100);
+    expect(result.stoppedBecause).toMatch(/backlog took 5000 ms/);
+  });
+
+  it("keeps the median of a point's repeats", async () => {
+    const throughputs = [900, 1000, 950];
+    const result = await throughput([100], 1000, {
+      repeats: 3,
+      log: () => undefined,
+      point: settings,
+      runPoint: (config) =>
+        fakeRun(config).then((p) => ({ ...p, stepsPerSec: throughputs.shift() ?? 0 })),
+    });
+    expect(result.points[0]?.stepsPerSec).toBe(950);
+  });
+
+  it("writes the results of a ramp", async () => {
     const directory = await mkdtemp(join(tmpdir(), "spool-bench-"));
     try {
-      const result = await throughput([5, 10], 10_000, {
+      const { points } = await throughput([10, 20], 100, {
         repeats: 1,
         log: () => undefined,
-        point: {
-          adminUrl: inject("adminDatabaseUrl"),
-          durationMs: 2000,
-          warmupMs: 500,
-          stepsPerRun: 3,
-          stepMs: 0,
-          workers: 1,
-          concurrency: 8,
-          drainTimeoutMs: 20_000,
-          engineEnv: {},
-          pgContainer: null,
-        },
+        point: settings,
+        runPoint: fakeRun,
       });
-      expect(result.points).toHaveLength(2);
-      expect(result.stoppedBecause).toBeNull();
-      expect(result.maxSustained?.ratePerSec).toBe(10);
-
       const meta: RunMeta = {
         scenario: "throughput",
         date: "2026-12-03T00:00:00.000Z",
@@ -195,7 +241,7 @@ describe("the harness against a real engine", () => {
         settings: { repeats: 1 },
         notes: "",
       };
-      const { directory: out } = await writeResults(directory, meta, result.points, 100, "test", [
+      const { directory: out } = await writeResults(directory, meta, points, 100, "test", [
         "run 1",
         "run 2",
       ]);
