@@ -54,9 +54,11 @@
 
 - M6 step 3: LISTEN/NOTIFY wake-ups (D95). Statement-level triggers on `tasks` notify a queue when tasks become claimable; each engine listens on one dedicated connection and wakes one idle stream, which passes the wake on after a full claim; a reconnect wakes every idle stream; the poll stays as the fallback. Proven by the wake-up registry, the triggers firing exactly when tasks become claimable, and an idle stream with a one-minute poll getting work in under 2 s, also after its LISTEN connection is killed (both fail without LISTEN). Measured: enqueue-to-start at 50% load p50 39 to 5.1 ms and p99 108 to 10.2 ms, which meets the PRD target; throughput 7,914 to 9,907 steps/s. Measuring found a harness crash (Node 24 fetch on macOS), fixed by sending load over node:http.
 
+- M6 step 4: batched heartbeats, decided rather than built (D96). Heartbeats are already batched per worker: one per interval names all the worker's leases and one statement renews them. Cross-worker batching would save about 100 small statements a second at 1,000 workers on the default lease, with no measured cost to remove, so it was left out; `GroupCommit` is ready if a measurement ever calls for it.
+
 ## Next
 
-- M6 step 4: batched heartbeats. Each engine collects the heartbeats of all its streams and renews their leases in one statement per short interval (as group commit does for step reports), answering each heartbeat with its own lost leases. Proof: the heartbeat and lease tests unchanged, one statement renews many streams' leases, a lost lease is still reported to its own stream only; then `make bench` with heartbeats at their production interval (a 30 s lease) and a heartbeat-heavy configuration, to show the saving.
+- M6 step 5: several engines behind PgBouncer, and the scale-out benchmark (PRD stage 2). The engine takes `SPOOL_DIRECT_DATABASE_URL` for what needs a session (migrations' advisory lock, LISTEN), so `DATABASE_URL` can point at PgBouncer in transaction mode; Compose gains a `cluster` profile with PgBouncer and three engines; the harness runs N engines with workers and triggers spread across them, and a `scale-out` scenario ramps 1, 2 and 4 engines. Proof: the engine works through PgBouncer in a test (claims, step reports, wake-ups); the scale-out result names what limits each count.
 
 ## Not verified
 
