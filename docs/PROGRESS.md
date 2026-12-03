@@ -46,9 +46,11 @@
 
 - M5 step 3: the quickstart (PRD: a first durable run in under 10 minutes). `deploy/Dockerfile` builds the engine image (multi-stage, runtime dependencies only, 274 MB, runs as the unprivileged `node` user); Compose runs it under a `quickstart` profile, so `make up` still starts only Postgres; `make quickstart` and `make hello` (a 15-line worker, `examples/hello`, a step, a 5 s sleep, a step). The README leads with the quickstart, an architecture diagram and the guarantees in five lines. Checked by hand on the built image in an isolated Compose project: the stack came up healthy in 28 s (base images cached), a run went to sleeping, its worker was stopped, a new worker finished it, and the journal held each step once; the hello workflow has an end-to-end test of the same restart. The first image carried all dev tooling (562 MB): a production re-install over the full tree does not remove it, so the build now installs production dependencies fresh.
 
+- M5 step 4: release 0.1 (tag `v0.1.0`, [docs/RELEASE-0.1.md](RELEASE-0.1.md)). Every package is at 0.1.0; the release notes list each PRD feature in or out, the guarantees, the measured baseline and the known limits. Checked at the tagged commit: lint, typecheck, the full suite and the image build, locally and in CI. M5 is complete.
+
 ## Next
 
-- M5 step 4: tag v0.1 (PRD M5). Check the whole repository at the tagged commit (lint, typecheck, the full suite, the quickstart image builds), write `docs/RELEASE-0.1.md` (what v0.1 does and does not guarantee, the measured baseline, known limits), and push an annotated tag `v0.1.0`.
+- M6 step 1: group commit of step reports, the measured bottleneck (docs/BENCHMARKS.md: one WAL flush per step transaction). Each engine collects the step reports that arrive within a few milliseconds (or up to 100) and records them in one transaction, each still fenced on its own lease, answering each report only after the commit. Proof: the existing journal, fencing and chaos tests unchanged; a fenced-out report in a batch does not fail the others; then `make bench SCENARIO=throughput` against the committed baseline, reporting the throughput gained and the latency it costs.
 
 ## Not verified
 
