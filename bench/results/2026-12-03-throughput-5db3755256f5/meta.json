@@ -1,0 +1,37 @@
+{
+  "scenario": "throughput",
+  "date": "2026-12-03T11:47:35.433Z",
+  "commit": "5db3755256f5",
+  "dirty": false,
+  "hardware": {
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 8,
+    "os": "darwin 27.2.0 arm64",
+    "dockerCpus": 8
+  },
+  "node": "v24.22.2",
+  "postgres": {
+    "checkpoint_timeout": "300",
+    "fsync": "on",
+    "max_connections": "500",
+    "max_wal_size": "1024",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "settings": {
+    "durationMs": 10000,
+    "warmupMs": 2000,
+    "stepsPerRun": 10,
+    "stepMs": 0,
+    "workers": 4,
+    "concurrency": 64,
+    "repeats": 3,
+    "dbPoolSize": 10,
+    "drainTimeoutMs": 30000,
+    "p99LimitMs": 100
+  },
+  "notes": "M6 step 3 (LISTEN/NOTIFY wake-ups; the engine is that of d370105, the harness sends load over node:http). Same setup as the baseline: laptop (D23), PostgreSQL 18 in Docker Desktop, default settings except max_connections=500."
+}

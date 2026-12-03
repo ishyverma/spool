@@ -26,7 +26,7 @@ One transaction can record a result and change the queue, so state and queue nev
 
 ## Where does it break first?
 
-Measured at each stage ([benchmarks](BENCHMARKS.md)). The 0.1 baseline sustained 484 steps/s, bound by each worker stream answering one request at a time, which kept step transactions in progress to four. Answering concurrently raised it to 1,946, where per-step statements and commits through the connection pool became the limit; group commit (one transaction for up to 100 step reports) raised it to 7,914. There the single engine process is the limit (79% of its JavaScript thread, with Postgres at about one of 8 cores), which is the case for running several engines. Enqueue-to-start at light load has a 250 ms floor from polling until LISTEN/NOTIFY arrives.
+Measured at each stage ([benchmarks](BENCHMARKS.md)). The 0.1 baseline sustained 484 steps/s, bound by each worker stream answering one request at a time, which kept step transactions in progress to four. Answering concurrently raised it to 1,946, where per-step statements and commits through the connection pool became the limit; group commit (one transaction for up to 100 step reports) raised it to 7,914. There the single engine process is the limit (79% of its JavaScript thread, with Postgres at about one of 8 cores), which is the case for running several engines. LISTEN/NOTIFY wake-ups then removed the 250 ms polling floor on enqueue-to-start (p99 10 ms at 50% load) and raised throughput to 9,907 steps/s, still limited by the single engine process.
 
 ## How does `SKIP LOCKED` behave under contention?
 

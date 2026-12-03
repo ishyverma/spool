@@ -1,0 +1,4 @@
+runs_per_sec,offered_steps_per_sec,achieved_steps_per_sec,start_p50_ms,start_p95_ms,start_p99_ms,start_max_ms,step_ack_p50_ms,step_ack_p99_ms,step_ack_max_ms,drain_ms,runs,succeeded,unfinished,shed,failed,dropped,engine_cpu_pct,workers_cpu_pct,postgres_cpu_pct,engine_errors
+248,2480,2472,4.97,7.49,11.3,20.39,4.53,8.96,17.07,39,2480,2480,0,0,0,0,52.5,34.2,81.8,0
+495,4950,4925.7,5.13,7.87,10.18,13.96,5.69,10.53,15.57,54,4950,4950,0,0,0,0,65,51.8,108,0
+743,7430,7390.8,6.63,12.19,17.93,78.28,7.57,14.86,74.53,56,7430,7430,0,0,0,0,74.8,63.6,122.1,0

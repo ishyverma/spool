@@ -52,13 +52,15 @@
 
 - M6 step 2: group commit of step reports (D94). One batcher per engine takes the reports waiting when one of four flush slots frees (no timer), up to 100, one per task, and records them in one transaction of set-based statements, each report judged on its own and answered after the commit. Proven by the batcher's unit tests, a real batch mixing every kind of report, and concurrent batches over the same 200 tasks in shuffled orders (they deadlock without id-ordered locking). Measured: 1,946 to 7,914 steps/s sustained (the PRD's 2,000 target is met), at 50% load enqueue-to-start p50 39 ms and p99 108 ms, step ack p50 6.1 ms. The next limit is the single engine process (79% of a core). The benchmark ramp's default rates now reach 2,000 runs/s.
 
+- M6 step 3: LISTEN/NOTIFY wake-ups (D95). Statement-level triggers on `tasks` notify a queue when tasks become claimable; each engine listens on one dedicated connection and wakes one idle stream, which passes the wake on after a full claim; a reconnect wakes every idle stream; the poll stays as the fallback. Proven by the wake-up registry, the triggers firing exactly when tasks become claimable, and an idle stream with a one-minute poll getting work in under 2 s, also after its LISTEN connection is killed (both fail without LISTEN). Measured: enqueue-to-start at 50% load p50 39 to 5.1 ms and p99 108 to 10.2 ms, which meets the PRD target; throughput 7,914 to 9,907 steps/s. Measuring found a harness crash (Node 24 fetch on macOS), fixed by sending load over node:http.
+
 ## Next
 
-- M6 step 3: LISTEN/NOTIFY wake-ups and one claimer per engine. A trigger, a wake or a retry notifies its queue on commit; each engine holds one dedicated LISTEN connection and wakes its claimer, which claims for all its streams with free slots in one query and hands the tasks out, falling back to the 250 ms poll if a notification is missed. Proof: dispatch without waiting for the poll, a missed notification still delivered by the poll, never more tasks than a stream pulled, a lost LISTEN connection reconnected; then `make bench` for enqueue-to-start at light load against the 250 ms floor.
+- M6 step 4: batched heartbeats. Each engine collects the heartbeats of all its streams and renews their leases in one statement per short interval (as group commit does for step reports), answering each heartbeat with its own lost leases. Proof: the heartbeat and lease tests unchanged, one statement renews many streams' leases, a lost lease is still reported to its own stream only; then `make bench` with heartbeats at their production interval (a 30 s lease) and a heartbeat-heavy configuration, to show the saving.
 
 ## Not verified
 
-- PRD latency target not yet met (docs/BENCHMARKS.md): enqueue-to-start p99 under 50 ms (108 ms at 50% load; the 250 ms poll floor at light load). The throughput target is met (7,914 steps/s).
+- Both PRD performance targets are met on the laptop setup (docs/BENCHMARKS.md): 9,907 steps/s, and enqueue-to-start p50 5.1 ms and p99 10.2 ms at 50% load. Not yet measured on server hardware (D23).
 - The baseline is from a laptop with everything on one machine and Postgres in Docker Desktop; repeats of one point vary widely (p99 523 ms to 3 s at the overloaded point).
 - Recovery time is lease + reaper interval + the next claim; measured only in a test on a laptop (under 2 s with a 1 s lease), not benchmarked.
 - A completion whose reply was lost and is resent gets `LEASE_LOST` even though the first copy committed; the SDK logs it as possibly applied (D62). Completions are not idempotent on the engine side yet.
@@ -67,7 +69,7 @@
 - A failure report is not idempotent: a resend after a lost reply gets `LEASE_LOST`, which the SDK logs as possibly applied (D66).
 - Workflow code that ignores `ctx.signal` keeps running after its lease is lost; only its reports are stopped.
 - The SDK is not published: it depends on the private `@spool/proto` workspace package (M8), so the quickstart's worker runs from a clone of the repository.
-- Each stream polls for work on its own (every 250 ms when idle); with many idle workers that is one claim query per worker per interval. A shared claimer per engine and LISTEN/NOTIFY wake-ups come with throughput work (M6).
+- Each idle stream still polls on its own as the fallback to LISTEN wake-ups (every 250 ms): with many idle workers that is one claim query per worker per interval. A shared claimer per engine was not built (D95).
 - Tasks claimed for a worker whose connection drops at that moment are not delivered; their leases expire after 30 s.
 - A claim ships whole journals: up to 1,000 steps of up to 256 KiB each per run (D53). Large journals are not bounded per response yet.
 - `spool_fenced_completions_total` and `spool_lease_expired_total` are counted but not exposed: there is no `/metrics` endpoint until M8 (D48).
