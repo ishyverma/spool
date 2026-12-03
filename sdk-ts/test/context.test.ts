@@ -3,12 +3,14 @@ import {
   describe as describeError,
   RunContext,
   type RecordedStep,
+  type SleepRequest,
   type StepFailure,
   type StepResult,
 } from "../src/context.js";
 import {
   LeaseLostError,
   NonRetryableError,
+  RunSleepingError,
   StepFailedError,
   StepMismatchError,
 } from "../src/errors.js";
@@ -16,6 +18,7 @@ import {
 function context(journal: RecordedStep[], controller = new AbortController()) {
   const recorded: StepResult[] = [];
   const failures: StepFailure[] = [];
+  const sleeps: SleepRequest[] = [];
   const ctx = new RunContext({
     runId: "run-1",
     workflow: "w",
@@ -30,11 +33,15 @@ function context(journal: RecordedStep[], controller = new AbortController()) {
       failures.push(failure);
       return Promise.resolve();
     },
+    recordSleep: (sleep) => {
+      sleeps.push(sleep);
+      return Promise.resolve();
+    },
     stop: (reason) => {
       controller.abort(reason);
     },
   });
-  return { ctx, recorded, failures, controller };
+  return { ctx, recorded, failures, sleeps, controller };
 }
 
 describe("ctx.step", () => {
@@ -204,6 +211,7 @@ describe("ctx.step", () => {
       journal: [],
       record: () => Promise.resolve(),
       recordFailure: () => Promise.reject(new LeaseLostError()),
+      recordSleep: () => Promise.resolve(),
       stop: () => undefined,
     });
 
@@ -252,6 +260,7 @@ describe("ctx.step", () => {
         return Promise.resolve();
       },
       recordFailure: () => Promise.resolve(),
+      recordSleep: () => Promise.resolve(),
       stop: () => undefined,
     });
 
@@ -308,6 +317,7 @@ describe("ctx.idempotencyKey", () => {
         journal: [{ seq: 0, name: "plan", output: 1 }],
         record: () => Promise.resolve(),
         recordFailure: () => Promise.resolve(),
+        recordSleep: () => Promise.resolve(),
         stop: () => undefined,
       });
       await ctx.step("plan", () => 1);
@@ -342,6 +352,7 @@ describe("ctx.idempotencyKey", () => {
       journal: [],
       record: () => Promise.resolve(),
       recordFailure: () => Promise.resolve(),
+      recordSleep: () => Promise.resolve(),
       stop: () => undefined,
     });
     const { ctx } = context([]);
@@ -371,5 +382,84 @@ describe("ctx.idempotencyKey", () => {
     });
 
     expect(key).toBe("run-1:0");
+  });
+});
+
+describe("ctx.sleep", () => {
+  it("records a sleep at the next position, stops the run and throws RunSleepingError", async () => {
+    const { ctx, sleeps, controller } = context([{ seq: 0, name: "plan", output: 1 }]);
+    await ctx.step("plan", () => 1);
+
+    const sleeping = ctx.sleep("2h");
+
+    await expect(sleeping).rejects.toBeInstanceOf(RunSleepingError);
+    expect(sleeps).toEqual([{ seq: 1, name: "(sleep)", durationMs: 7_200_000 }]);
+    expect(controller.signal.reason).toBeInstanceOf(RunSleepingError);
+    // Nothing more runs on this worker.
+    await expect(ctx.step("after", () => 1)).rejects.toBeInstanceOf(RunSleepingError);
+  });
+
+  it("returns at once when the journal holds the sleep, then runs what follows", async () => {
+    const { ctx, sleeps, recorded } = context([
+      { seq: 0, name: "plan", output: 1 },
+      { seq: 1, name: "(sleep)", output: null },
+    ]);
+    await ctx.step("plan", () => 1);
+
+    await ctx.sleep("24h");
+    await ctx.step("after", () => "done");
+
+    expect(sleeps).toEqual([]);
+    expect(recorded.map(({ seq, name }) => ({ seq, name }))).toEqual([{ seq: 2, name: "after" }]);
+  });
+
+  it("fails loudly when the journal holds a step where the code now sleeps, and the reverse", async () => {
+    const stepWhereSleep = context([{ seq: 0, name: "plan", output: 1 }]);
+    await expect(stepWhereSleep.ctx.sleep(10)).rejects.toBeInstanceOf(StepMismatchError);
+    expect(stepWhereSleep.sleeps).toEqual([]);
+
+    const sleepWhereStep = context([{ seq: 0, name: "(sleep)", output: null }]);
+    const plan = vi.fn(() => 1);
+    await expect(sleepWhereStep.ctx.step("plan", plan)).rejects.toBeInstanceOf(StepMismatchError);
+    expect(plan).not.toHaveBeenCalled();
+  });
+
+  it("refuses to sleep inside a step function, which fails that step", async () => {
+    const { ctx, sleeps, failures } = context([]);
+    await expect(ctx.step("outer", () => ctx.sleep(10))).rejects.toBeInstanceOf(StepFailedError);
+    expect(sleeps).toEqual([]);
+    expect(failures[0]?.error.message).toMatch(/sleep between steps, not inside one/);
+  });
+
+  it("refuses a bad duration before reporting anything", async () => {
+    const { ctx, sleeps } = context([]);
+    await expect(ctx.sleep(-1)).rejects.toBeInstanceOf(RangeError);
+    await expect(ctx.sleep("366d")).rejects.toBeInstanceOf(RangeError);
+    expect(sleeps).toEqual([]);
+  });
+
+  it("does not sleep once the lease is lost", async () => {
+    const controller = new AbortController();
+    const { ctx, sleeps } = context([], controller);
+    controller.abort(new LeaseLostError());
+    await expect(ctx.sleep(10)).rejects.toBeInstanceOf(LeaseLostError);
+    expect(sleeps).toEqual([]);
+  });
+
+  it("does not advance when recording the sleep fails, so nothing is skipped", async () => {
+    const controller = new AbortController();
+    const ctx = new RunContext({
+      runId: "run-1",
+      workflow: "w",
+      attempt: 1,
+      signal: controller.signal,
+      journal: [],
+      record: () => Promise.resolve(),
+      recordFailure: () => Promise.resolve(),
+      recordSleep: () => Promise.reject(new LeaseLostError()),
+      stop: () => undefined,
+    });
+    await expect(ctx.sleep(10)).rejects.toBeInstanceOf(LeaseLostError);
+    expect(ctx.nextSeq).toBe(0);
   });
 });

@@ -1,5 +1,11 @@
 import type { JsonValue } from "@bufbuild/protobuf";
-import { NonRetryableError, StepFailedError, StepMismatchError } from "./errors.js";
+import { toMilliseconds, type Duration } from "./duration.js";
+import {
+  NonRetryableError,
+  RunSleepingError,
+  StepFailedError,
+  StepMismatchError,
+} from "./errors.js";
 import { toStoredJson } from "./json.js";
 
 /** How many times a step may run in all, unless it says otherwise. */
@@ -9,6 +15,9 @@ export const MAX_ATTEMPTS = 100;
 /** The engine keeps at most this much of an error message. */
 const MAX_ERROR_MESSAGE = 4096;
 const MAX_ERROR_TYPE = 128;
+
+/** The name a sleep is recorded under; parenthesised so no step name collides with it. */
+export const SLEEP_STEP_NAME = "(sleep)";
 
 /** A step the engine has already recorded for this run. */
 export interface RecordedStep {
@@ -21,6 +30,12 @@ export interface StepResult {
   readonly seq: number;
   readonly name: string;
   readonly output: JsonValue;
+  readonly durationMs: number;
+}
+
+export interface SleepRequest {
+  readonly seq: number;
+  readonly name: string;
   readonly durationMs: number;
 }
 
@@ -74,6 +89,18 @@ export interface WorkflowContext {
    * function; reading it anywhere else throws.
    */
   readonly idempotencyKey: string;
+  /**
+   * Pauses the run for `duration` without holding this worker: the engine records the sleep
+   * as the next step and takes the run back, and once the time has passed any worker picks
+   * it up, replays it to here and goes on. A number is milliseconds; a string has a unit,
+   * such as "30s", "15m", "24h" or "7d" (at most 365 days). The wait is measured on the
+   * database clock and may end up to the engine's waker interval late.
+   *
+   * On this worker the call never returns: it throws RunSleepingError to stop the run, so
+   * do not catch that. Like steps, sleeps run one at a time and in the same order on every
+   * replay.
+   */
+  sleep(duration: Duration): Promise<void>;
 }
 
 export interface RunContextOptions {
@@ -87,6 +114,8 @@ export interface RunContextOptions {
   readonly record: (step: StepResult) => Promise<void>;
   /** Resolves once the engine recorded the failure and released the run. */
   readonly recordFailure: (failure: StepFailure) => Promise<void>;
+  /** Resolves once the engine recorded the sleep and took the run back. */
+  readonly recordSleep: (sleep: SleepRequest) => Promise<void>;
   /** Stops the run on this worker. */
   readonly stop: (reason: Error) => void;
 }
@@ -185,6 +214,36 @@ export class RunContext implements WorkflowContext {
     } finally {
       this.#stepRunning = false;
       this.#executingSeq = undefined;
+    }
+  }
+
+  async sleep(duration: Duration): Promise<void> {
+    const durationMs = toMilliseconds(duration);
+    if (this.#stepRunning) {
+      throw new Error(
+        "ctx.sleep was called while a step was running; sleep between steps, not inside one",
+      );
+    }
+    this.#stepRunning = true;
+    try {
+      this.signal.throwIfAborted();
+      const seq = this.#nextSeq;
+      const recorded = this.#options.journal[seq];
+      if (recorded !== undefined) {
+        // Recorded means the engine woke the run: the time has passed.
+        if (recorded.name !== SLEEP_STEP_NAME) {
+          throw StepMismatchError.at(seq, recorded.name, SLEEP_STEP_NAME);
+        }
+        this.#nextSeq += 1;
+        return;
+      }
+      await this.#options.recordSleep({ seq, name: SLEEP_STEP_NAME, durationMs });
+      this.#nextSeq += 1;
+      const sleeping = new RunSleepingError(durationMs);
+      this.#options.stop(sleeping);
+      throw sleeping;
+    } finally {
+      this.#stepRunning = false;
     }
   }
 }

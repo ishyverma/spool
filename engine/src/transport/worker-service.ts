@@ -18,6 +18,7 @@ import { Channel } from "./channel.js";
 import { toConnectError, toFailure } from "./errors.js";
 import { jsonAsValue, name, parseOrThrow, payload, text, valueAsJson } from "./validation.js";
 import { MAX_STEP_ATTEMPTS, type RetryPolicy } from "../domain/retry.js";
+import { MAX_SLEEP_MS } from "../domain/sleep.js";
 
 type Response = MessageInitShape<typeof ConnectResponseSchema>;
 type Request = ConnectRequest["kind"];
@@ -44,6 +45,14 @@ const stepSchema = z.object({
   name,
   output: payload,
   durationMs: z.number().int().min(0),
+});
+
+const sleepSchema = z.object({
+  taskId,
+  attempt,
+  seq: z.number().int().min(0),
+  name,
+  durationMs: z.bigint().min(0n).max(BigInt(MAX_SLEEP_MS)).transform(Number),
 });
 
 const completionSchema = z.object({ taskId, attempt, output: payload });
@@ -267,6 +276,18 @@ async function answer(
         return { kind: { case: "ack", value: { requestId, recorded: true } } };
       } catch (error) {
         return failure(requestId, error, log.child(context), "StepFailure");
+      }
+    }
+    case "sleep": {
+      const { requestId } = request.value;
+      const context = { taskId: String(request.value.taskId), stepSeq: request.value.seq };
+      try {
+        const sleep = parseOrThrow(sleepSchema, request.value);
+        await session.sleep(sleep);
+        log.debug({ ...context, sleepMs: sleep.durationMs }, "run sleeping");
+        return { kind: { case: "ack", value: { requestId, recorded: true } } };
+      } catch (error) {
+        return failure(requestId, error, log.child(context), "Sleep");
       }
     }
     case "completion": {

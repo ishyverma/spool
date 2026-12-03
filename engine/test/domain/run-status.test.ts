@@ -51,6 +51,11 @@ describe("run status transitions", () => {
     expect(statusesThatCanBecome("succeeded")).toEqual(["queued", "running"]);
   });
 
+  it("let a queued or running run sleep, and only a sleeping or waiting run be queued again", () => {
+    expect(statusesThatCanBecome("sleeping")).toEqual(["queued", "running"]);
+    expect(statusesThatCanBecome("queued")).toEqual(["sleeping", "waiting"]);
+  });
+
   it("agree with statusesThatCanBecome for every pair", () => {
     fc.assert(
       fc.property(status, status, (from, to) => {

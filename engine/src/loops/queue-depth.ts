@@ -1,8 +1,8 @@
-import { setTimeout as delay } from "node:timers/promises";
 import type { Logger } from "pino";
 import type { AdmissionControl } from "../services/admission.js";
 import { countTasks } from "../store/tasks.js";
 import type { Queryable } from "../store/transaction.js";
+import { every } from "./every.js";
 
 export interface QueueDepthMonitorOptions {
   readonly sql: Queryable;
@@ -32,27 +32,8 @@ export async function startQueueDepthMonitor(
   };
   await refresh();
 
-  const stopping = new AbortController();
-  const loop = (async () => {
-    while (!stopping.signal.aborted) {
-      try {
-        await delay(intervalMs, undefined, { signal: stopping.signal });
-      } catch {
-        return; // Aborted while waiting: stop() was called.
-      }
-      try {
-        await refresh();
-      } catch (error) {
-        logger.warn({ err: error }, "queue depth measurement failed; keeping the last value");
-      }
-    }
-  })();
-
-  return {
-    refresh,
-    async stop() {
-      stopping.abort();
-      await loop;
-    },
-  };
+  const loop = every(intervalMs, refresh, (error) => {
+    logger.warn({ err: error }, "queue depth measurement failed; keeping the last value");
+  });
+  return { refresh, stop: () => loop.stop() };
 }

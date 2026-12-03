@@ -15,6 +15,13 @@
       "when": 1796143780725,
       "tag": "0001_tasks_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796277554260,
+      "tag": "0002_waits_route",
+      "breakpoints": true
     }
   ]
 }

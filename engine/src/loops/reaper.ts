@@ -1,9 +1,9 @@
-import { setTimeout as delay } from "node:timers/promises";
 import type { Logger } from "pino";
 import type { EngineMetrics } from "../observability/metrics.js";
 import { isDatabaseUnavailable } from "../store/errors.js";
 import { failExhaustedLeases, MAX_CLAIM_BATCH, releaseExpiredLeases } from "../store/tasks.js";
 import type { Queryable } from "../store/transaction.js";
+import { every } from "./every.js";
 
 /**
  * Batches per sweep. A backlog bigger than this (a mass worker crash) is finished by the
@@ -74,32 +74,13 @@ export function startReaper(options: ReaperOptions): Reaper {
     return released;
   };
 
-  const stopping = new AbortController();
-  const loop = (async () => {
-    while (!stopping.signal.aborted) {
-      try {
-        await delay(intervalMs, undefined, { signal: stopping.signal });
-      } catch {
-        return; // Aborted while waiting: stop() was called.
-      }
-      try {
-        await sweep();
-      } catch (error) {
-        // An outage is expected and retried on the next tick; anything else is a bug.
-        if (isDatabaseUnavailable(error)) {
-          logger.warn({ err: error }, "lease reaper sweep failed: database unavailable");
-        } else {
-          logger.error({ err: error }, "lease reaper sweep failed");
-        }
-      }
+  const loop = every(intervalMs, sweep, (error) => {
+    // An outage is expected and retried on the next tick; anything else is a bug.
+    if (isDatabaseUnavailable(error)) {
+      logger.warn({ err: error }, "lease reaper sweep failed: database unavailable");
+    } else {
+      logger.error({ err: error }, "lease reaper sweep failed");
     }
-  })();
-
-  return {
-    sweep,
-    async stop() {
-      stopping.abort();
-      await loop;
-    },
-  };
+  });
+  return { sweep, stop: () => loop.stop() };
 }

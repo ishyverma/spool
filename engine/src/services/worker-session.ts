@@ -10,6 +10,7 @@ import { claimTasksForWorker, type TaskAssignment } from "./claim-tasks.js";
 import { completeTask } from "./complete-task.js";
 import { failStep, type FailStepOutcome } from "./fail-step.js";
 import { reportStep } from "./report-step.js";
+import { sleepRun } from "./sleep-run.js";
 import type { RetryPolicy } from "../domain/retry.js";
 import type { StepError } from "../store/steps.js";
 
@@ -51,6 +52,12 @@ export interface StepFailureReport extends LeaseRef {
   readonly error: StepError;
   readonly retryable: boolean;
   readonly maxAttempts: number;
+  readonly durationMs: number;
+}
+
+export interface SleepRequest extends LeaseRef {
+  readonly seq: number;
+  readonly name: string;
   readonly durationMs: number;
 }
 
@@ -139,6 +146,10 @@ export class WorkerSession {
 
   failStep(failure: StepFailureReport): Promise<FailStepOutcome> {
     return failStep(this.deps, { ...failure, workerId: this.identity.workerId });
+  }
+
+  sleep(request: SleepRequest): Promise<void> {
+    return sleepRun(this.deps, { ...request, workerId: this.identity.workerId });
   }
 
   async complete(completion: Completion): Promise<void> {

@@ -126,13 +126,18 @@ export const tasks = pgTable(
   ],
 );
 
-/** Runs parked on a sleep or an event. wake_at is the wake time or the event timeout. */
+/**
+ * Runs parked on a sleep or an event. wake_at is the wake time or the event timeout. A
+ * parked run has no task, so the wait keeps where its task goes when it wakes.
+ */
 export const waits = pgTable(
   "waits",
   {
     runId: uuid("run_id").primaryKey(),
     seq: integer("seq").notNull(),
     tenantId: text("tenant_id").notNull(),
+    queue: text("queue").notNull(),
+    workflow: text("workflow").notNull(),
     kind: text("kind").notNull(),
     wakeAt: instant("wake_at").notNull(),
     eventName: text("event_name"),

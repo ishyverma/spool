@@ -8,6 +8,7 @@ import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
 import { releaseExpiredLeases } from "../../src/store/tasks.js";
+import { wakeSleepers } from "../../src/store/waits.js";
 import type { RunningServer } from "../../src/transport/server.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
 import {
@@ -565,6 +566,89 @@ describe("step failures on the stream", () => {
       attempt: task.attempt,
       seq: 0,
       name: "plan",
+      ...bad,
+    });
+
+    expect(reply).toMatchObject({
+      case: "failure",
+      value: { code: "INVALID_ARGUMENT", retryable: false },
+    });
+    expect(await leasedCount(queue)).toBe(1);
+  });
+});
+
+describe("sleeps on the stream", () => {
+  it("parks the run, then hands it to the next pull with the sleep in its journal once it wakes", async () => {
+    const queue = `q-${randomUUID()}`;
+    const runId = await trigger(queue, {});
+    const worker = connect({ queue, pull: 1 });
+    const task = await worker.next("task");
+    await worker.report({
+      taskId: task.taskId,
+      attempt: task.attempt,
+      seq: 0,
+      name: "plan",
+      output: 1,
+    });
+
+    const reply = await worker.sleep({
+      taskId: task.taskId,
+      attempt: task.attempt,
+      seq: 1,
+      durationMs: 3_600_000n,
+    });
+
+    expect(reply).toMatchObject({ case: "ack", value: { recorded: true } });
+    const [run] = await db.sql<{ status: string }[]>`SELECT status FROM runs WHERE id = ${runId}`;
+    expect(run?.status).toBe("sleeping");
+    expect(await leasedCount(queue)).toBe(0);
+
+    await db.sql`UPDATE waits SET wake_at = now() WHERE run_id = ${runId}`;
+    await wakeSleepers(db.sql, 1000);
+    worker.pull(1);
+    const woken = await worker.next("task");
+    expect(woken.runId).toBe(runId);
+    expect(woken.journal.map((entry) => [entry.seq, entry.name])).toEqual([
+      [0, "plan"],
+      [1, "(sleep)"],
+    ]);
+    const done = await worker.complete({ taskId: woken.taskId, attempt: woken.attempt, output: 2 });
+    expect(done).toMatchObject({ case: "ack" });
+  });
+
+  it("rejects a sleep from a worker that lost its lease", async () => {
+    const queue = `q-${randomUUID()}`;
+    await trigger(queue, {});
+    const worker = connect({ queue, pull: 1 });
+    const task = await worker.next("task");
+
+    const reply = await worker.sleep({
+      taskId: task.taskId,
+      attempt: task.attempt + 1,
+      seq: 0,
+      durationMs: 1000n,
+    });
+
+    expect(reply).toMatchObject({ case: "failure", value: { code: "LEASE_LOST" } });
+    expect(await leasedCount(queue)).toBe(1);
+  });
+
+  it.each([
+    ["a negative duration", { durationMs: -1n }],
+    ["a duration over 365 days", { durationMs: 31_536_000_001n }],
+    ["a negative seq", { seq: -1 }],
+    ["an empty name", { name: "" }],
+  ])("answers a sleep with %s with INVALID_ARGUMENT and keeps the lease", async (_, bad) => {
+    const queue = `q-${randomUUID()}`;
+    await trigger(queue, {});
+    const worker = connect({ queue, pull: 1 });
+    const task = await worker.next("task");
+
+    const reply = await worker.sleep({
+      taskId: task.taskId,
+      attempt: task.attempt,
+      seq: 0,
+      durationMs: 1000n,
       ...bad,
     });
 

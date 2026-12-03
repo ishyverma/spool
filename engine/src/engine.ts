@@ -3,6 +3,7 @@ import postgres from "postgres";
 import type { Config } from "./config.js";
 import { startQueueDepthMonitor } from "./loops/queue-depth.js";
 import { startReaper } from "./loops/reaper.js";
+import { startWaker } from "./loops/waker.js";
 import { createMetrics } from "./observability/metrics.js";
 import { AdmissionControl } from "./services/admission.js";
 import { applyMigrations } from "./store/migrate.js";
@@ -43,6 +44,8 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
       metrics,
       logger,
     });
+    // Every replica wakes sleepers too; SKIP LOCKED keeps them from waking a run twice.
+    const waker = startWaker({ sql, intervalMs: config.wakerIntervalMs, metrics, logger });
     try {
       const server = await startServer({
         ...config,
@@ -59,12 +62,14 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
           stopping.abort();
           await server.close();
           await reaper.stop();
+          await waker.stop();
           await monitor.stop();
           await sql.end();
         },
       };
     } catch (error) {
       await reaper.stop();
+      await waker.stop();
       await monitor.stop();
       throw error;
     }

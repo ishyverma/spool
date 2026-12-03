@@ -109,6 +109,21 @@ export class StepFailedError extends SpoolError {
   }
 }
 
+/**
+ * The run went to sleep (ctx.sleep): the engine recorded the sleep and took the run back, and
+ * queues it again for any worker once the time has passed. Thrown out of ctx.sleep to stop
+ * the workflow on this worker; let it propagate.
+ */
+export class RunSleepingError extends SpoolError {
+  override readonly name = "RunSleepingError";
+  override readonly code = "RUN_SLEEPING";
+  override readonly retryable = false;
+
+  constructor(readonly durationMs: number) {
+    super(`the run is sleeping for ${String(durationMs)} ms; it resumes on a worker after that`);
+  }
+}
+
 /** Ordinary flow when a run stops: logged, not treated as a workflow failure. */
 export function isRunStop(error: unknown): error is LeaseLostError | WorkerStoppedError {
   return error instanceof LeaseLostError || error instanceof WorkerStoppedError;
