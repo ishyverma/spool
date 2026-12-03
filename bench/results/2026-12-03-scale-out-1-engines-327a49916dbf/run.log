@@ -1,0 +1,12 @@
+12:20:17  --- 1 engine(s) ---
+12:20:30  800 runs/s (#1): 7930 steps/s, p99 start 39.5 ms, p99 step ack 24.4 ms, engine CPU 75%
+12:20:42  800 runs/s (#2): 7889 steps/s, p99 start 29.5 ms, p99 step ack 21.3 ms, engine CPU 74%
+12:20:55  800 runs/s (#3): 7950 steps/s, p99 start 31.1 ms, p99 step ack 19.6 ms, engine CPU 75%
+12:21:07  1000 runs/s (#1): 9894 steps/s, p99 start 39.0 ms, p99 step ack 25.2 ms, engine CPU 79%
+12:21:19  1000 runs/s (#2): 9888 steps/s, p99 start 29.3 ms, p99 step ack 22.4 ms, engine CPU 81%
+12:21:32  1000 runs/s (#3): 9827 steps/s, p99 start 661.7 ms, p99 step ack 33.3 ms, engine CPU 75%
+12:21:44  1200 runs/s (#1): 10698 steps/s, p99 start 1380.1 ms, p99 step ack 35.5 ms, engine CPU 83%
+12:21:57  1200 runs/s (#2): 10555 steps/s, p99 start 1549.3 ms, p99 step ack 43.8 ms, engine CPU 81%
+12:22:09  1200 runs/s (#3): 10117 steps/s, p99 start 2264.9 ms, p99 step ack 47.0 ms, engine CPU 80%
+12:22:09  over capacity at 1200 runs/s: backlog took 1366 ms to clear after the load stopped (allowed 1000 ms)
+12:22:10  9888 steps/s sustained (p99 enqueue-to-start 29.3 ms); 9888 steps/s with p99 under 100 ms; next rate over capacity: backlog took 1366 ms to clear after the load stopped (allowed 1000 ms)

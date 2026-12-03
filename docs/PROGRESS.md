@@ -58,12 +58,15 @@
 
 - M6 step 5, first half: engines behind PgBouncer (D97). `SPOOL_DIRECT_DATABASE_URL` takes migrations and LISTEN off the pooler; Compose's `cluster` profile runs PgBouncer and three engines (`make cluster`). Proven by the built engine running a workflow through PgBouncer in transaction mode (failing when LISTEN goes through the pooler), and by hand on the cluster: a run triggered on engine 1, slept and finished by a worker on engine 2.
 
+- M6 step 5, second half: the scale-out benchmark (`make bench SCENARIO=scale-out`). The harness runs N engines per point with workers and triggers spread across them; the two-engine end-to-end harness test runs in CI. Measured on the laptop: 1 engine 9,888 steps/s, 2 engines 11,080 (1.12×), 4 engines under 8,000. Two measured causes: one machine shared by everything (over 4.6 of 8 cores at 4 engines in the measured processes alone), and group commit batching per engine, so Postgres CPU per step rose 27% at 2 engines and 74% at 4. The PRD's 3× needs engines on machines apart from Postgres (D23).
+
 ## Next
 
-- M6 step 5, second half: the scale-out benchmark. The harness runs N engines on the same database, with worker processes and triggers spread across them, and a `scale-out` scenario ramps 1, 2 and 4 engines, reporting each count's highest sustained load and what limits it on this 8-core laptop.
+- M6 step 6: hot/cold table hygiene and the soak test (PRD stage 3). A `soak` scenario holds a steady load (70% of the maximum) for a long run and samples throughput, the size and dead tuples of `tasks`, and the history tables over time; history retention for finished runs (`runs`, `steps`, `events`) so the hot queries stay flat as history grows. Proof: the soak shows no throughput decay and a flat `tasks`; retention deletes only finished history older than its window.
 
 ## Not verified
 
+- Scale-out is not measurable on one laptop: 2 engines give 1.12×, 4 give less (docs/BENCHMARKS.md, Scale-out); group commit batches per engine, so spreading workers thinly costs Postgres work per step.
 - Both PRD performance targets are met on the laptop setup (docs/BENCHMARKS.md): 9,907 steps/s, and enqueue-to-start p50 5.1 ms and p99 10.2 ms at 50% load. Not yet measured on server hardware (D23).
 - The baseline is from a laptop with everything on one machine and Postgres in Docker Desktop; repeats of one point vary widely (p99 523 ms to 3 s at the overloaded point).
 - Recovery time is lease + reaper interval + the next claim; measured only in a test on a laptop (under 2 s with a 1 s lease), not benchmarked.

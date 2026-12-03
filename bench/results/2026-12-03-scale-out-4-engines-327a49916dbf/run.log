@@ -1,0 +1,6 @@
+12:24:50  --- 4 engine(s) ---
+12:25:05  800 runs/s (#1): 6158 steps/s, p99 start 952.5 ms, p99 step ack 53.1 ms, engine CPU 164%
+12:25:19  800 runs/s (#2): 6606 steps/s, p99 start 114.8 ms, p99 step ack 46.9 ms, engine CPU 174%
+12:25:33  800 runs/s (#3): 7774 steps/s, p99 start 263.4 ms, p99 step ack 52.9 ms, engine CPU 177%
+12:25:33  over capacity at 800 runs/s: backlog took 2104 ms to clear after the load stopped (allowed 1000 ms)
+12:25:33  no rate was sustained; next rate over capacity: backlog took 2104 ms to clear after the load stopped (allowed 1000 ms)

@@ -80,15 +80,27 @@ Tasks that become claimable now notify their queue from a trigger, and each engi
 
 Measuring this found a harness bug: the latency scenario crashed at about 5,000 triggers a second, because Node 24's fetch threw an uncaught EINVAL setting a pooled socket's type of service on macOS. The load generator now uses node:http (`5db3755`); the engine is unchanged, and both scenarios were re-measured with the fixed harness.
 
+## Scale-out
+
+`make bench SCENARIO=scale-out` on commit `327a499`: the throughput ramp with 1, 2 and 4 engine processes on one database, the 4 worker processes spread across them and triggers sent to each in turn. Results: [1 engine](../bench/results/2026-12-03-scale-out-1-engines-327a49916dbf/), [2 engines](../bench/results/2026-12-03-scale-out-2-engines-327a49916dbf/), [4 engines](../bench/results/2026-12-03-scale-out-4-engines-327a49916dbf/).
+
+| Engines |              Sustained steps/s | At 8,000 offered: engines' CPU | Postgres CPU | Postgres CPU per 1,000 steps |
+| ------: | -----------------------------: | -----------------------------: | -----------: | ---------------------------: |
+|       1 |                          9,888 |                            75% |         155% |                   0.20 cores |
+|       2 |                 11,080 (1.12×) |                           125% |         196% |                   0.25 cores |
+|       4 | none at 8,000 (6,606 achieved) |                           174% |         225% |                   0.34 cores |
+
+On this laptop, more engines do not scale, for two measured reasons. First, there is one machine: engines, workers, the load generator and Postgres's Docker VM share 8 cores, and at 4 engines the measured processes alone use over 4.6 of them before the load generator and the VM. Second, group commit batches per engine: spread over more engines, each engine sees fewer of the step reports, its batches shrink, and Postgres does more transactions for the same steps, which shows as Postgres CPU per step rising by 27% at 2 engines and 74% at 4. The PRD's "≥ 3× from 1 to 4 engines until Postgres saturates" needs engines on machines separate from Postgres, which this setup does not have (D23); the batching effect is a real cost of spreading workers thinly, worth keeping a worker's engine choice coarse.
+
 ## Against the PRD targets
 
-| PRD target                                              | Baseline                                                                            | Status                    |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------- |
-| ≥ 2,000 steps/s on one Postgres node                    | 9,907 steps/s after M6 step 3 (484 at 0.1; laptop, Docker)                          | **Met**                   |
-| Enqueue-to-start p50 < 10 ms, p99 < 50 ms at 50% load   | p50 5.1 ms, p99 10.2 ms at 4,950 steps/s after M6 step 3 (141 / 255 ms at 0.1)      | **Met**                   |
-| Recovery after worker `kill -9` < lease + 1 s           | under 5 s with a 1 s lease in the kill demo, asserted in CI                         | Not benchmarked here      |
-| 0 lost steps and 0 duplicate effects across 1,000 kills | 6–7 kills per CI run with 0 violations; `make chaos-long` (1,000 kills) not yet run | Not yet measured at 1,000 |
-| ≥ 3× from 1 to 4 engine replicas                        | not measured                                                                        | M6 (scale-out scenario)   |
+| PRD target                                              | Baseline                                                                            | Status                                                           |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| ≥ 2,000 steps/s on one Postgres node                    | 9,907 steps/s after M6 step 3 (484 at 0.1; laptop, Docker)                          | **Met**                                                          |
+| Enqueue-to-start p50 < 10 ms, p99 < 50 ms at 50% load   | p50 5.1 ms, p99 10.2 ms at 4,950 steps/s after M6 step 3 (141 / 255 ms at 0.1)      | **Met**                                                          |
+| Recovery after worker `kill -9` < lease + 1 s           | under 5 s with a 1 s lease in the kill demo, asserted in CI                         | Not benchmarked here                                             |
+| 0 lost steps and 0 duplicate effects across 1,000 kills | 6–7 kills per CI run with 0 violations; `make chaos-long` (1,000 kills) not yet run | Not yet measured at 1,000                                        |
+| ≥ 3× from 1 to 4 engine replicas                        | 1.12× at 2 engines, lower at 4, on one laptop (see Scale-out)                       | Not measurable on one machine; needs engines apart from Postgres |
 
 ## Variance
 
