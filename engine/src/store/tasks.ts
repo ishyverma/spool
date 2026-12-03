@@ -283,7 +283,13 @@ export async function deleteTask(tx: Queryable, taskId: string): Promise<void> {
  * ids it renewed. An expired lease is not revived: the reaper or another worker may
  * already have it.
  *
- * Plan: Nested Loop over the unnested pairs with a primary-key lookup each.
+ * The rows are locked in id order first, as step-report batches lock theirs
+ * (lockLeasedTasks): a heartbeat renewing a worker's leases in another order deadlocked
+ * with those batches under load, each aborted only after Postgres's one-second deadlock
+ * timeout (found by the soak, D99).
+ *
+ * Plan: Nested Loop over the unnested pairs with a primary-key lookup each, then a sort
+ * and LockRows; the UPDATE finds the locked rows by primary key.
  */
 export async function renewLeases(
   tx: Queryable,
@@ -293,14 +299,19 @@ export async function renewLeases(
 ): Promise<string[]> {
   if (leases.length === 0) return [];
   const rows = await tx<{ id: string }[]>`
+    WITH held AS (
+      SELECT t.id FROM tasks t
+      JOIN unnest(${leases.map((l) => l.taskId)}::bigint[], ${leases.map((l) => l.attempt)}::int[])
+           AS listed(id, attempt)
+        ON t.id = listed.id AND t.attempt = listed.attempt
+      WHERE t.lease_owner = ${owner} AND t.lease_expires_at > now()
+      ORDER BY t.id
+      FOR UPDATE OF t
+    )
     UPDATE tasks t
     SET lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000})
-    FROM unnest(${leases.map((l) => l.taskId)}::bigint[], ${leases.map((l) => l.attempt)}::int[])
-         AS held(id, attempt)
+    FROM held
     WHERE t.id = held.id
-      AND t.attempt = held.attempt
-      AND t.lease_owner = ${owner}
-      AND t.lease_expires_at > now()
     RETURNING t.id::text AS id`;
   return rows.map((row) => row.id);
 }

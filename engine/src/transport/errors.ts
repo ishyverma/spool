@@ -11,6 +11,7 @@ const wireCodes: Readonly<Record<string, Code>> = {
   LEASE_LOST: Code.FailedPrecondition,
   STEP_MISMATCH: Code.FailedPrecondition,
   TOO_MANY_STREAMS: Code.ResourceExhausted,
+  TRANSACTION_CONFLICT: Code.Aborted,
 };
 
 /**
