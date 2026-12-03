@@ -92,15 +92,44 @@ Measuring this found a harness bug: the latency scenario crashed at about 5,000 
 
 On this laptop, more engines do not scale, for two measured reasons. First, there is one machine: engines, workers, the load generator and Postgres's Docker VM share 8 cores, and at 4 engines the measured processes alone use over 4.6 of them before the load generator and the VM. Second, group commit batches per engine: spread over more engines, each engine sees fewer of the step reports, its batches shrink, and Postgres does more transactions for the same steps, which shows as Postgres CPU per step rising by 27% at 2 engines and 74% at 4. The PRD's "≥ 3× from 1 to 4 engines until Postgres saturates" needs engines on machines separate from Postgres, which this setup does not have (D23); the batching effect is a real cost of spreading workers thinly, worth keeping a worker's engine choice coarse.
 
+## Soak
+
+`make bench SCENARIO=soak`: a steady 495 runs/s (4,950 steps/s, 50% of the 9,907 maximum) for 7.5 minutes, one engine and 4 workers, sampled every 30 s. The PRD's soak is 60 minutes at 70%; a 30-minute run at 70% was stopped by the laptop's low-memory reaper, so this one is shorter and lighter, and the 60-minute run is listed under Not verified in PROGRESS.
+
+| Run                               | Commit    | Steps/s achieved | Drift, first quarter to last | `tasks` size    | `tasks` dead tuples   | `steps` size, 30 s to 7 min | Start p50 / p99 / max   | Results                                                |
+| --------------------------------- | --------- | ---------------: | ---------------------------: | --------------- | --------------------- | --------------------------- | ----------------------- | ------------------------------------------------------ |
+| Before the fixes                  | `5372ae7` |            4,949 |                        +0.9% | 7.8 to 20.7 MiB | 131k to 322k, cycling | 25 to 348 MiB               | 6.7 ms / 703 ms / 1.4 s | [soak](../bench/results/2026-12-03-soak-5372ae70e5b7/) |
+| Notify after the commit (D98)     | `d5676e1` |            4,938 |                        +1.2% | 7.3 to 22.0 MiB | 129k to 319k, cycling | 25 to 343 MiB               | 8.6 ms / 1.3 s / 2.9 s  | [soak](../bench/results/2026-12-03-soak-d5676e129799/) |
+| Heartbeats lock in id order (D99) | `f6a3b57` |            4,949 |                        +6.5% | 8.8 to 21.7 MiB | 134k to 353k, cycling | 24 to 342 MiB               | 9.7 ms / 4.3 s / 6.0 s  | [soak](../bench/results/2026-12-03-soak-f6a3b5742140/) |
+
+**What holds.** Throughput did not decay in any run: the last quarter ran at or above the first. The hot `tasks` table stayed between 7 and 23 MiB because tasks are deleted when their run ends, and its dead tuples rose and fell as autovacuum (tuned in migration 0001: `fillfactor = 70`, scale factor 0.01) kept up; vacuums of `tasks` took at most 0.4 s (`log_autovacuum_min_duration=0` during a diagnostic run). The history grew 14× with no effect on throughput, which is the evidence for leaving it unpartitioned for now (D100).
+
+**What the soak found in Spool, and fixed.** The first run's tail (p99 703 ms) led to two real defects, each found by sampling `pg_stat_activity` with `pg_blocking_pids` during a run after ruling out WAL checkpoints (`max_wal_size=4GB` made it worse: [run](../bench/results/diagnostics/soak-max-wal-4gb/)), index bloat (a claim over 240k dead rows took 9 ms, then 0.14 ms) and vacuum duration:
+
+- D98: the LISTEN/NOTIFY triggers notified inside each trigger's transaction, and a notifying commit holds one database-wide lock until it is flushed, so commits queued single file behind the disk (74 of 87 blocked samples). The engine now notifies after the commit, in a statement that writes no data.
+- D99: heartbeats renewed a worker's leases in join order while step-report batches lock in id order; the Postgres log showed four deadlocks in four minutes, each costing the one-second `deadlock_timeout`. Heartbeats now lock in id order (zero deadlocks in the next 7.5-minute run), and a conflict that still happens is retryable.
+
+**What remains is the laptop, not Spool.** The later runs' tails grew while the fixes went in, so the old and new commits were run back to back, alternating, with the host's swap-outs counted ([A/B runs](../bench/results/diagnostics/soak-ab-swap/), 3 minutes each):
+
+| Run                         | Host swap-outs (16 KiB pages) | Start p50 / p95 / p99 / max             | Step ack p99 |
+| --------------------------- | ----------------------------: | --------------------------------------- | -----------: |
+| `5372ae7`, before the fixes |                       391,132 | 17.6 ms / 2,279 ms / 2,918 ms / 3.8 s   |       120 ms |
+| `f6a3b57`, after            |                       325,304 | 7.5 ms / 1,073 ms / 2,548 ms / 3.1 s    |        99 ms |
+| `5372ae7`, before the fixes |                       128,188 | 6.5 ms / 16.5 ms / 156 ms / 641 ms      |        32 ms |
+| `f6a3b57`, after            |                        77,788 | **5.6 ms / 10.5 ms / 18.6 ms** / 259 ms |        17 ms |
+
+The fixed commit is better in both pairs, and within each commit the tail follows the host's swapping. Sampling `vm_stat` every second during another run showed it directly: seconds where a trigger waited over 300 ms averaged 8,094 swap-outs a second against 673 in the other seconds, and 71% of them were swapping out against 16%; the stall seconds without a swap-out were the ones next to a stall, while the backlog drained at up to 9,200 steps/s. This 8 GiB laptop had about 6 GiB in swap during these runs, with the engine, workers, load generator, Postgres's Docker VM and the desktop sharing it. With little swapping, the fixed engine's p99 enqueue-to-start at 50% load is 18.6 ms, inside the PRD's 50 ms; a long soak on a machine that does not swap is the measurement to trust.
+
 ## Against the PRD targets
 
-| PRD target                                              | Baseline                                                                            | Status                                                           |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| ≥ 2,000 steps/s on one Postgres node                    | 9,907 steps/s after M6 step 3 (484 at 0.1; laptop, Docker)                          | **Met**                                                          |
-| Enqueue-to-start p50 < 10 ms, p99 < 50 ms at 50% load   | p50 5.1 ms, p99 10.2 ms at 4,950 steps/s after M6 step 3 (141 / 255 ms at 0.1)      | **Met**                                                          |
-| Recovery after worker `kill -9` < lease + 1 s           | under 5 s with a 1 s lease in the kill demo, asserted in CI                         | Not benchmarked here                                             |
-| 0 lost steps and 0 duplicate effects across 1,000 kills | 6–7 kills per CI run with 0 violations; `make chaos-long` (1,000 kills) not yet run | Not yet measured at 1,000                                        |
-| ≥ 3× from 1 to 4 engine replicas                        | 1.12× at 2 engines, lower at 4, on one laptop (see Scale-out)                       | Not measurable on one machine; needs engines apart from Postgres |
+| PRD target                                               | Baseline                                                                                                | Status                                                           |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| ≥ 2,000 steps/s on one Postgres node                     | 9,907 steps/s after M6 step 3 (484 at 0.1; laptop, Docker)                                              | **Met**                                                          |
+| Enqueue-to-start p50 < 10 ms, p99 < 50 ms at 50% load    | p50 5.1 ms, p99 10.2 ms at 4,950 steps/s after M6 step 3 (141 / 255 ms at 0.1)                          | **Met**                                                          |
+| Recovery after worker `kill -9` < lease + 1 s            | under 5 s with a 1 s lease in the kill demo, asserted in CI                                             | Not benchmarked here                                             |
+| 0 lost steps and 0 duplicate effects across 1,000 kills  | 6–7 kills per CI run with 0 violations; `make chaos-long` (1,000 kills) not yet run                     | Not yet measured at 1,000                                        |
+| ≥ 3× from 1 to 4 engine replicas                         | 1.12× at 2 engines, lower at 4, on one laptop (see Scale-out)                                           | Not measurable on one machine; needs engines apart from Postgres |
+| Throughput flat over a 1-hour soak (no decay from bloat) | 7.5 minutes at 50% load: no decay in three runs, `tasks` under 23 MiB while `steps` grew 14× (see Soak) | Met for 7.5 minutes; 60 minutes at 70% not run on this laptop    |
 
 ## Variance
 
