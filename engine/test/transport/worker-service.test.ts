@@ -8,7 +8,7 @@ import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
 import { releaseExpiredLeases } from "../../src/store/tasks.js";
-import { wakeSleepers } from "../../src/store/waits.js";
+import { wakeDueWaits } from "../../src/store/waits.js";
 import type { RunningServer } from "../../src/transport/server.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
 import {
@@ -620,7 +620,7 @@ describe("sleeps on the stream", () => {
     expect(await leasedCount(queue)).toBe(0);
 
     await db.sql`UPDATE waits SET wake_at = now() WHERE run_id = ${runId}`;
-    await wakeSleepers(db.sql, 1000);
+    await wakeDueWaits(db.sql, 1000);
     worker.pull(1);
     const woken = await worker.next("task");
     expect(woken.runId).toBe(runId);

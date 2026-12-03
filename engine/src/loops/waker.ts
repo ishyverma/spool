@@ -3,7 +3,7 @@ import type { EngineMetrics } from "../observability/metrics.js";
 import { isDatabaseUnavailable } from "../store/errors.js";
 import { MAX_CLAIM_BATCH } from "../store/tasks.js";
 import type { Queryable } from "../store/transaction.js";
-import { wakeSleepers } from "../store/waits.js";
+import { wakeDueWaits } from "../store/waits.js";
 import { every } from "./every.js";
 
 /** As for the reaper: a large backlog is finished by later sweeps, not one long one. */
@@ -11,7 +11,7 @@ const MAX_BATCHES_PER_SWEEP = 20;
 
 export interface WakerOptions {
   readonly sql: Queryable;
-  /** How often to look for runs to wake; a sleep ends up to this much late. */
+  /** How often to look for runs to wake; a sleep or wait timeout ends up to this much late. */
   readonly intervalMs: number;
   readonly metrics: EngineMetrics;
   readonly logger: Logger;
@@ -27,7 +27,8 @@ export interface Waker {
 }
 
 /**
- * Queues sleeping runs again once their wake time passes. Every engine runs one: the wake
+ * Queues parked runs again once their wake time passes: sleeps that ended and event waits
+ * that timed out. Every engine runs one: the wake
  * statement uses SKIP LOCKED, so concurrent wakers wake each run once, and compares against
  * the database clock, so no engine wakes a run early because its own clock runs fast.
  */
@@ -38,13 +39,13 @@ export function startWaker(options: WakerOptions): Waker {
   const sweep = async (): Promise<number> => {
     let woken = 0;
     for (let batch = 0; batch < MAX_BATCHES_PER_SWEEP; batch++) {
-      const runIds = await wakeSleepers(sql, batchSize);
+      const runIds = await wakeDueWaits(sql, batchSize);
       woken += runIds.length;
       // Counted per committed batch, so a later failure in the sweep loses no count.
       metrics.runsWoken.inc(runIds.length);
       if (runIds.length < batchSize) break;
     }
-    if (woken > 0) logger.debug({ woken }, "sleeping runs queued again");
+    if (woken > 0) logger.debug({ woken }, "parked runs queued again");
     return woken;
   };
 

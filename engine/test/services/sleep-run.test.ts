@@ -11,7 +11,7 @@ import { claimTasksForWorker, type TaskAssignment } from "../../src/services/cla
 import { reportStep } from "../../src/services/report-step.js";
 import { sleepRun, type SleepRunCommand } from "../../src/services/sleep-run.js";
 import { triggerRun } from "../../src/services/trigger-run.js";
-import { wakeSleepers } from "../../src/store/waits.js";
+import { wakeDueWaits } from "../../src/store/waits.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
 
 let db: TestDatabase;
@@ -184,16 +184,16 @@ describe("sleepRun", () => {
   });
 });
 
-describe("wakeSleepers", () => {
+describe("wakeDueWaits", () => {
   it("leaves a run asleep until its wake time, then queues it with its journal", async () => {
     const { queue, task } = await claimedRun();
     await sleepRun(deps(), sleep(task, 0));
 
-    expect(await wakeSleepers(db.sql, 1000)).not.toContain(task.runId);
+    expect(await wakeDueWaits(db.sql, 1000)).not.toContain(task.runId);
     expect((await runState(task.runId)).status).toBe("sleeping");
 
     await makeDue(task.runId);
-    expect(await wakeSleepers(db.sql, 1000)).toContain(task.runId);
+    expect(await wakeDueWaits(db.sql, 1000)).toContain(task.runId);
     const state = await runState(task.runId);
     expect(state.status).toBe("queued");
     expect(state.waits).toEqual([]);
@@ -208,14 +208,14 @@ describe("wakeSleepers", () => {
   it("wakes a zero-length sleep on the next sweep", async () => {
     const { task } = await claimedRun();
     await sleepRun(deps(), sleep(task, 0, { durationMs: 0 }));
-    expect(await wakeSleepers(db.sql, 1000)).toContain(task.runId);
+    expect(await wakeDueWaits(db.sql, 1000)).toContain(task.runId);
   });
 
   it("wakes a run once, however often it is swept", async () => {
     const { task } = await claimedRun();
     await sleepRun(deps(), sleep(task, 0, { durationMs: 0 }));
-    expect(await wakeSleepers(db.sql, 1000)).toContain(task.runId);
-    expect(await wakeSleepers(db.sql, 1000)).not.toContain(task.runId);
+    expect(await wakeDueWaits(db.sql, 1000)).toContain(task.runId);
+    expect(await wakeDueWaits(db.sql, 1000)).not.toContain(task.runId);
     expect((await runState(task.runId)).tasks).toHaveLength(1);
   });
 
@@ -223,7 +223,7 @@ describe("wakeSleepers", () => {
     const { task } = await claimedRun();
     await sleepRun(deps(), sleep(task, 0, { durationMs: 0 }));
     await db.sql`UPDATE runs SET status = 'cancelled' WHERE id = ${task.runId}`;
-    expect(await wakeSleepers(db.sql, 1000)).not.toContain(task.runId);
+    expect(await wakeDueWaits(db.sql, 1000)).not.toContain(task.runId);
     const state = await runState(task.runId);
     expect(state.status).toBe("cancelled");
     expect(state.waits).toEqual([]);
@@ -233,7 +233,7 @@ describe("wakeSleepers", () => {
   it("lets the woken run sleep again", async () => {
     const { queue, task } = await claimedRun();
     await sleepRun(deps(), sleep(task, 0, { durationMs: 0 }));
-    await wakeSleepers(db.sql, 1000);
+    await wakeDueWaits(db.sql, 1000);
     const [woken] = await claim(queue, "worker-2");
     if (woken === undefined) throw new Error("woken run was not claimable");
     await sleepRun(deps(), sleep(woken, 1, { workerId: "worker-2", name: "(sleep)" }));
@@ -243,6 +243,6 @@ describe("wakeSleepers", () => {
   });
 
   it("refuses a batch size that is not a positive integer", async () => {
-    await expect(wakeSleepers(db.sql, 0)).rejects.toBeInstanceOf(RangeError);
+    await expect(wakeDueWaits(db.sql, 0)).rejects.toBeInstanceOf(RangeError);
   });
 });

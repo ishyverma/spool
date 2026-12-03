@@ -4,6 +4,7 @@ import {
   RunContext,
   type RecordedStep,
   type SleepRequest,
+  type WaitRequest,
   type StepFailure,
   type StepResult,
 } from "../src/context.js";
@@ -11,6 +12,7 @@ import {
   LeaseLostError,
   NonRetryableError,
   RunSleepingError,
+  RunWaitingError,
   StepFailedError,
   StepMismatchError,
 } from "../src/errors.js";
@@ -19,6 +21,7 @@ function context(journal: RecordedStep[], controller = new AbortController()) {
   const recorded: StepResult[] = [];
   const failures: StepFailure[] = [];
   const sleeps: SleepRequest[] = [];
+  const waits: WaitRequest[] = [];
   const ctx = new RunContext({
     runId: "run-1",
     workflow: "w",
@@ -37,11 +40,15 @@ function context(journal: RecordedStep[], controller = new AbortController()) {
       sleeps.push(sleep);
       return Promise.resolve();
     },
+    recordWait: (wait) => {
+      waits.push(wait);
+      return Promise.resolve();
+    },
     stop: (reason) => {
       controller.abort(reason);
     },
   });
-  return { ctx, recorded, failures, sleeps, controller };
+  return { ctx, recorded, failures, sleeps, waits, controller };
 }
 
 describe("ctx.step", () => {
@@ -212,6 +219,7 @@ describe("ctx.step", () => {
       record: () => Promise.resolve(),
       recordFailure: () => Promise.reject(new LeaseLostError()),
       recordSleep: () => Promise.resolve(),
+      recordWait: () => Promise.resolve(),
       stop: () => undefined,
     });
 
@@ -261,6 +269,7 @@ describe("ctx.step", () => {
       },
       recordFailure: () => Promise.resolve(),
       recordSleep: () => Promise.resolve(),
+      recordWait: () => Promise.resolve(),
       stop: () => undefined,
     });
 
@@ -318,6 +327,7 @@ describe("ctx.idempotencyKey", () => {
         record: () => Promise.resolve(),
         recordFailure: () => Promise.resolve(),
         recordSleep: () => Promise.resolve(),
+        recordWait: () => Promise.resolve(),
         stop: () => undefined,
       });
       await ctx.step("plan", () => 1);
@@ -353,6 +363,7 @@ describe("ctx.idempotencyKey", () => {
       record: () => Promise.resolve(),
       recordFailure: () => Promise.resolve(),
       recordSleep: () => Promise.resolve(),
+      recordWait: () => Promise.resolve(),
       stop: () => undefined,
     });
     const { ctx } = context([]);
@@ -428,7 +439,7 @@ describe("ctx.sleep", () => {
     const { ctx, sleeps, failures } = context([]);
     await expect(ctx.step("outer", () => ctx.sleep(10))).rejects.toBeInstanceOf(StepFailedError);
     expect(sleeps).toEqual([]);
-    expect(failures[0]?.error.message).toMatch(/sleep between steps, not inside one/);
+    expect(failures[0]?.error.message).toMatch(/call it between steps, not inside one/);
   });
 
   it("refuses a bad duration before reporting anything", async () => {
@@ -457,9 +468,68 @@ describe("ctx.sleep", () => {
       record: () => Promise.resolve(),
       recordFailure: () => Promise.resolve(),
       recordSleep: () => Promise.reject(new LeaseLostError()),
+      recordWait: () => Promise.resolve(),
       stop: () => undefined,
     });
     await expect(ctx.sleep(10)).rejects.toBeInstanceOf(LeaseLostError);
     expect(ctx.nextSeq).toBe(0);
+  });
+});
+
+describe("ctx.waitForEvent", () => {
+  it("registers a wait at the next position, stops the run and throws RunWaitingError", async () => {
+    const { ctx, waits, controller } = context([{ seq: 0, name: "plan", output: 1 }]);
+    await ctx.step("plan", () => 1);
+
+    const waiting = ctx.waitForEvent("approval", { runId: ctx.runId }, { timeout: "24h" });
+
+    await expect(waiting).rejects.toBeInstanceOf(RunWaitingError);
+    expect(waits).toEqual([
+      {
+        seq: 1,
+        name: "(wait:approval)",
+        eventName: "approval",
+        match: { runId: "run-1" },
+        timeoutMs: 86_400_000,
+      },
+    ]);
+    expect(controller.signal.reason).toBeInstanceOf(RunWaitingError);
+  });
+
+  it("returns the recorded payload on replay, or null for a wait that timed out", async () => {
+    const { ctx, waits } = context([
+      { seq: 0, name: "(wait:approval)", output: { approved: true } },
+      { seq: 1, name: "(wait:payment)", output: null },
+    ]);
+
+    const approval = await ctx.waitForEvent<{ approved: boolean }>(
+      "approval",
+      {},
+      { timeout: 1000 },
+    );
+    const payment = await ctx.waitForEvent("payment", {}, { timeout: 1000 });
+
+    expect(approval).toEqual({ approved: true });
+    expect(payment).toBeNull();
+    expect(waits).toEqual([]);
+  });
+
+  it("fails loudly when the journal holds a wait for another event", async () => {
+    const { ctx, waits } = context([{ seq: 0, name: "(wait:approval)", output: {} }]);
+    await expect(ctx.waitForEvent("payment", {}, { timeout: 1000 })).rejects.toBeInstanceOf(
+      StepMismatchError,
+    );
+    expect(waits).toEqual([]);
+  });
+
+  it("refuses an empty event name, a bad timeout or a match that is not an object", async () => {
+    const { ctx, waits } = context([]);
+    await expect(ctx.waitForEvent("", {}, { timeout: 1000 })).rejects.toBeInstanceOf(RangeError);
+    await expect(ctx.waitForEvent("e", {}, { timeout: "366d" })).rejects.toBeInstanceOf(RangeError);
+    // An untyped caller (JavaScript) can pass anything; the SDK checks.
+    await expect(
+      ctx.waitForEvent("e", [] as unknown as Record<string, never>, { timeout: 1000 }),
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(waits).toEqual([]);
   });
 });

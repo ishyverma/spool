@@ -9,6 +9,9 @@ service RunService {
   // Creates a run, or returns the existing one when the idempotency key was used before
   // with the same input.
   rpc TriggerRun(TriggerRunRequest) returns (TriggerRunResponse) {}
+  // Delivers an event, such as a human approval or a webhook, to the runs waiting for it
+  // (ctx.waitForEvent) and keeps it, so a run that starts waiting later still receives it.
+  rpc SendEvent(SendEventRequest) returns (SendEventResponse) {}
 }
 
 message TriggerRunRequest {
@@ -26,4 +29,19 @@ message TriggerRunResponse {
   string run_id = 1;
   // False when an earlier run with the same idempotency key was returned.
   bool created = 2;
+}
+
+message SendEventRequest {
+  string tenant_id = 1;
+  // Matched against the event name a run waits for.
+  string name = 2;
+  // A JSON object, at most 256 KiB; required. A wait matches when this contains its
+  // `match` object, and receives this as the result of ctx.waitForEvent.
+  google.protobuf.Struct payload = 3;
+}
+
+message SendEventResponse {
+  int64 event_id = 1;
+  // How many waiting runs this event resumed now.
+  int32 resumed = 2;
 }

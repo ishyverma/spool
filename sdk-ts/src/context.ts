@@ -1,8 +1,9 @@
-import type { JsonValue } from "@bufbuild/protobuf";
+import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
 import { toMilliseconds, type Duration } from "./duration.js";
 import {
   NonRetryableError,
   RunSleepingError,
+  RunWaitingError,
   StepFailedError,
   StepMismatchError,
 } from "./errors.js";
@@ -18,6 +19,11 @@ const MAX_ERROR_TYPE = 128;
 
 /** The name a sleep is recorded under; parenthesised so no step name collides with it. */
 export const SLEEP_STEP_NAME = "(sleep)";
+
+/** The name a wait for `event` is recorded under; renaming the event is a mismatch. */
+export function waitStepName(event: string): string {
+  return `(wait:${event})`;
+}
 
 /** A step the engine has already recorded for this run. */
 export interface RecordedStep {
@@ -37,6 +43,22 @@ export interface SleepRequest {
   readonly seq: number;
   readonly name: string;
   readonly durationMs: number;
+}
+
+export interface WaitRequest {
+  readonly seq: number;
+  readonly name: string;
+  readonly eventName: string;
+  readonly match: JsonObject;
+  readonly timeoutMs: number;
+}
+
+export interface WaitOptions {
+  /**
+   * How long to wait before giving up: whole milliseconds or a string such as "24h", at
+   * most 365 days. Required, so no run waits forever by accident.
+   */
+  readonly timeout: Duration;
 }
 
 export interface StepFailure {
@@ -101,6 +123,24 @@ export interface WorkflowContext {
    * replay.
    */
   sleep(duration: Duration): Promise<void>;
+  /**
+   * Pauses the run until an event named `event` arrives whose payload contains `match`
+   * (sent with RunService.SendEvent, for example by an approval UI or a webhook), and
+   * returns that payload; returns null if none arrives within `timeout`. The run holds no
+   * worker while it waits. An event that arrived after the run started, before the wait,
+   * counts too, and each event reaches a run at most once.
+   *
+   * Match on something that identifies the run, such as `{ runId: ctx.runId }`, unless one
+   * event should resume every run waiting for that name. Like ctx.sleep, the call stops the
+   * run on this worker (throwing RunWaitingError); the run resumes on a worker once the
+   * wait ends. Waits are recorded under "(wait:<event>)", so changing the event name of a
+   * wait in a running workflow is a StepMismatchError.
+   */
+  waitForEvent<T extends JsonObject = JsonObject>(
+    event: string,
+    match: JsonObject,
+    options: WaitOptions,
+  ): Promise<T | null>;
 }
 
 export interface RunContextOptions {
@@ -116,6 +156,8 @@ export interface RunContextOptions {
   readonly recordFailure: (failure: StepFailure) => Promise<void>;
   /** Resolves once the engine recorded the sleep and took the run back. */
   readonly recordSleep: (sleep: SleepRequest) => Promise<void>;
+  /** Resolves once the engine registered the wait (or matched an earlier event). */
+  readonly recordWait: (wait: WaitRequest) => Promise<void>;
   /** Stops the run on this worker. */
   readonly stop: (reason: Error) => void;
 }
@@ -219,9 +261,50 @@ export class RunContext implements WorkflowContext {
 
   async sleep(duration: Duration): Promise<void> {
     const durationMs = toMilliseconds(duration);
+    await this.#park(
+      SLEEP_STEP_NAME,
+      "ctx.sleep",
+      (seq) => this.#options.recordSleep({ seq, name: SLEEP_STEP_NAME, durationMs }),
+      () => new RunSleepingError(durationMs),
+    );
+  }
+
+  async waitForEvent<T extends JsonObject = JsonObject>(
+    event: string,
+    match: JsonObject,
+    options: WaitOptions,
+  ): Promise<T | null> {
+    if (event.length === 0) throw new RangeError("the event name must not be empty");
+    const timeoutMs = toMilliseconds(options.timeout);
+    const stored = toStoredJson(match, "the match of ctx.waitForEvent");
+    if (typeof stored !== "object" || stored === null || Array.isArray(stored)) {
+      throw new TypeError("the match of ctx.waitForEvent must be a JSON object");
+    }
+    const name = waitStepName(event);
+    const output = await this.#park(
+      name,
+      "ctx.waitForEvent",
+      (seq) => this.#options.recordWait({ seq, name, eventName: event, match: stored, timeoutMs }),
+      () => new RunWaitingError(event),
+    );
+    // The engine records the event's payload, an object, or null on a timeout; the caller
+    // declares T, which the SDK cannot check against the payload.
+    return output as T | null;
+  }
+
+  /**
+   * A step that parks the run: replayed from the journal when recorded (the sleep ended or
+   * the wait was resolved), otherwise reported, after which the run stops on this worker.
+   */
+  async #park(
+    name: string,
+    what: string,
+    report: (seq: number) => Promise<void>,
+    stopped: () => Error,
+  ): Promise<JsonValue> {
     if (this.#stepRunning) {
       throw new Error(
-        "ctx.sleep was called while a step was running; sleep between steps, not inside one",
+        `${what} was called while a step was running; call it between steps, not inside one`,
       );
     }
     this.#stepRunning = true;
@@ -230,18 +313,15 @@ export class RunContext implements WorkflowContext {
       const seq = this.#nextSeq;
       const recorded = this.#options.journal[seq];
       if (recorded !== undefined) {
-        // Recorded means the engine woke the run: the time has passed.
-        if (recorded.name !== SLEEP_STEP_NAME) {
-          throw StepMismatchError.at(seq, recorded.name, SLEEP_STEP_NAME);
-        }
+        if (recorded.name !== name) throw StepMismatchError.at(seq, recorded.name, name);
         this.#nextSeq += 1;
-        return;
+        return recorded.output;
       }
-      await this.#options.recordSleep({ seq, name: SLEEP_STEP_NAME, durationMs });
+      await report(seq);
       this.#nextSeq += 1;
-      const sleeping = new RunSleepingError(durationMs);
-      this.#options.stop(sleeping);
-      throw sleeping;
+      const reason = stopped();
+      this.#options.stop(reason);
+      throw reason;
     } finally {
       this.#stepRunning = false;
     }

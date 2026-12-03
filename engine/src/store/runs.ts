@@ -78,12 +78,16 @@ export async function markRunRunning(tx: Queryable, runId: string): Promise<void
 }
 
 /**
- * Parks a run that has just started a sleep. Returns false, changing nothing, when the
- * run's status does not allow it.
+ * Parks a run that has just started a sleep or a wait. Returns false, changing nothing,
+ * when the run's status does not allow it.
  */
-export async function markRunSleeping(tx: Queryable, runId: string): Promise<boolean> {
+export async function markRunParked(
+  tx: Queryable,
+  runId: string,
+  status: "sleeping" | "waiting",
+): Promise<boolean> {
   const rows = await tx`
-    UPDATE runs SET status = 'sleeping', updated_at = now()
-    WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("sleeping")}::text[])`;
+    UPDATE runs SET status = ${status}, updated_at = now()
+    WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome(status)}::text[])`;
   return rows.count === 1;
 }

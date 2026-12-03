@@ -25,6 +25,7 @@ message ConnectRequest {
     Heartbeat heartbeat = 5;
     StepFailure step_failure = 6;
     Sleep sleep = 7;
+    WaitForEvent wait_for_event = 8;
   }
 }
 
@@ -93,6 +94,28 @@ message Sleep {
   string name = 5;
   // From 0 to 31,536,000,000 (365 days).
   int64 duration_ms = 6;
+}
+
+// Parks the run until an event arrives (ctx.waitForEvent) or the timeout passes. If a
+// matching event already arrived after the run started, and this run has not used it, the
+// step is recorded with it at once and the run is queued again; otherwise the task is
+// given up and the run waits, holding no worker or lease. Either way the answer is an Ack,
+// the worker stops the run, and whoever runs it next replays step `seq` from the journal:
+// its output is the event's payload, or null if the wait timed out. Fenced like a step
+// report; not idempotent, like a Sleep.
+message WaitForEvent {
+  uint64 request_id = 1;
+  int64 task_id = 2;
+  int32 attempt = 3;
+  // Must be the next step.
+  int32 seq = 4;
+  // Stable across replays; checked against the journal.
+  string name = 5;
+  string event_name = 6;
+  // A JSON object, at most 16 KiB: an event matches when its payload contains it.
+  google.protobuf.Struct match = 7;
+  // From 0 to 31,536,000,000 (365 days).
+  int64 timeout_ms = 8;
 }
 
 message StepError {

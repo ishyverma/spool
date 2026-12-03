@@ -9,8 +9,8 @@ export interface JournalEntry {
   readonly output: JsonValue;
 }
 
-/** Kinds a worker records; `wait_event` and `llm` arrive with their milestones. */
-export type StepKind = "run" | "sleep";
+/** Kinds of step; `llm` arrives with its milestone. */
+export type StepKind = "run" | "sleep" | "wait_event";
 
 export interface NewStep {
   readonly runId: string;

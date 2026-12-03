@@ -27,6 +27,7 @@ import {
   NonRetryableError,
   RequestFailedError,
   RunSleepingError,
+  RunWaitingError,
   StepFailedError,
   StepMismatchError,
   WorkerStoppedError,
@@ -470,6 +471,16 @@ export class Worker {
           { ...fields, stepSeq: sleep.seq },
         );
       },
+      recordWait: async (wait) => {
+        await this.#deliver(
+          (requestId) => ({
+            case: "waitForEvent",
+            value: { requestId, ...lease, ...wait, timeoutMs: BigInt(wait.timeoutMs) },
+          }),
+          signal,
+          { ...fields, stepSeq: wait.seq },
+        );
+      },
       stop: (reason) => {
         controller.abort(reason);
       },
@@ -523,6 +534,8 @@ export class Worker {
   #logStop(error: unknown, fields: Record<string, unknown>): void {
     if (error instanceof RunSleepingError) {
       this.#logger.info({ ...fields, sleepMs: error.durationMs }, "run sleeping");
+    } else if (error instanceof RunWaitingError) {
+      this.#logger.info({ ...fields, event: error.event }, "run waiting for an event");
     } else if (error instanceof LeaseLostError && error.afterResend) {
       this.#logger.info(
         fields,

@@ -124,6 +124,21 @@ export class RunSleepingError extends SpoolError {
   }
 }
 
+/**
+ * The run is waiting for an event (ctx.waitForEvent): the engine took it back and queues it
+ * again once the event arrives or the wait times out. Thrown out of ctx.waitForEvent to
+ * stop the workflow on this worker; let it propagate.
+ */
+export class RunWaitingError extends SpoolError {
+  override readonly name = "RunWaitingError";
+  override readonly code = "RUN_WAITING";
+  override readonly retryable = false;
+
+  constructor(readonly event: string) {
+    super(`the run is waiting for the event "${event}"; it resumes on a worker after that`);
+  }
+}
+
 /** Ordinary flow when a run stops: logged, not treated as a workflow failure. */
 export function isRunStop(error: unknown): error is LeaseLostError | WorkerStoppedError {
   return error instanceof LeaseLostError || error instanceof WorkerStoppedError;

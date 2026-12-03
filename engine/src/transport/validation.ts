@@ -24,6 +24,21 @@ export const payload = z.custom<JsonValue>().superRefine((value, context) => {
 });
 
 /**
+ * A JSON object of at most `maxBytes`: event payloads and the `match` of a wait. protobuf-es
+ * decodes a google.protobuf.Struct field to a plain object already; this still rejects
+ * what jsonb cannot store, such as NaN from a binary client.
+ */
+export const jsonObject = (maxBytes: number) =>
+  z.custom<JsonValue>().superRefine((value, context) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      context.addIssue({ code: "custom", message: "must be a JSON object" });
+      return;
+    }
+    const problem = jsonProblem(value, maxBytes);
+    if (problem !== undefined) context.addIssue({ code: "custom", message: problem });
+  });
+
+/**
  * Converts a protobuf Value to plain JSON. Binary clients can send what JSON cannot
  * express (NaN, Infinity, a Value with no kind set), which the conversion rejects by throwing.
  */

@@ -22,6 +22,13 @@
       "when": 1796277554260,
       "tag": "0002_waits_route",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796280407503,
+      "tag": "0003_event_waits",
+      "breakpoints": true
     }
   ]
 }
