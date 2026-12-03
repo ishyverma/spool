@@ -11,7 +11,7 @@ make bench SCENARIO=soak BENCH_SOAK_RUNS_PER_SEC=<70% of max> BENCH_DURATION_MS=
 make bench SCENARIO=fairness BENCH_DURATION_MS=60000   # 50 small tenants behind a 100k-run backlog
 ```
 
-The `fairness` scenario (PRD): one tenant, `noisy`, queues `BENCH_FAIRNESS_BACKLOG` runs as fast as the engine takes them; then `BENCH_FAIRNESS_TENANTS` small tenants each trigger `BENCH_FAIRNESS_RATE` runs a second for `BENCH_DURATION_MS` while the backlog drains, and the harness waits up to `BENCH_DRAIN_TIMEOUT_MS` for every small run to start. It reports the small tenants' enqueue-to-start percentiles, their shed and never-started runs, and the noisy tenant's steps per second meanwhile (`summary.md`, `result.json`).
+The `fairness` scenario (PRD): one tenant, `noisy`, queues `BENCH_FAIRNESS_BACKLOG` runs as fast as the engine takes them (retrying shed triggers), while `BENCH_FAIRNESS_TENANTS` small tenants each trigger `BENCH_FAIRNESS_RATE` runs a second for `BENCH_DURATION_MS`, and the harness waits up to `BENCH_DRAIN_TIMEOUT_MS` for every small run to start. It reports the small tenants' enqueue-to-start percentiles, their shed and never-started runs, and the noisy tenant's steps per second meanwhile (`summary.md`, `result.json`).
 
 Each scenario writes `bench/results/<date>-<scenario>-<commit>/`: `points.csv` (every measured point), `meta.json` (hardware, versions, Postgres settings, every knob), `chart.svg` and `summary.md` (the chart, its data as a table, and what limits each point). A result from a working tree with uncommitted changes is marked `-dirty`.
 
