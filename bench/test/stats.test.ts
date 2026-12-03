@@ -1,5 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { parseProcStat } from "../src/cpu.js";
 import { csvLine, medianBy, parseCpuTime, percentiles } from "../src/stats.js";
 
 describe("percentiles", () => {
@@ -54,5 +55,17 @@ describe("parseCpuTime", () => {
 describe("csvLine", () => {
   it("quotes text that needs it and leaves missing numbers empty", () => {
     expect(csvLine(["a", 1.5, null, Number.NaN, 'say "hi", ok'])).toBe('a,1.5,,,"say ""hi"", ok"');
+  });
+});
+
+describe("parseProcStat", () => {
+  it("adds user and system ticks, even when the command name has spaces and parentheses", () => {
+    // pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime …
+    const line = "4242 (node (worker) x) S 1 4242 4242 0 -1 4194560 900 0 0 0 250 75 0 0 20 0 11 0";
+    expect(parseProcStat(line, 100)).toBeCloseTo(3.25, 6);
+  });
+
+  it("refuses a line it cannot read", () => {
+    expect(() => parseProcStat("garbage", 100)).toThrow(/not a \/proc/);
   });
 });
