@@ -86,7 +86,8 @@ describe("ctx.waitForEvent", () => {
     const worker = start({ workflows: [approvalFlow(counts, "1h")], queue });
     const runId = await engine.trigger("approval-flow", queue, {});
     await waitForStatus(runId, "waiting");
-    expect(worker.activeRuns).toBe(0);
+    // The engine commits the wait before the worker hears back, so the slot frees just after.
+    await waitFor(() => worker.activeRuns === 0, "the worker to free the waiting run's slot");
 
     const sent = await sendEvent("approval", { runId, approved: true });
 
