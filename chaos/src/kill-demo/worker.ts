@@ -1,5 +1,5 @@
 import { Worker, type Logger } from "@spool/sdk";
-import type { WorkerEvent } from "./events.js";
+import type { WorkerEvent } from "../harness/events.js";
 import { reportWorkflow } from "./workflow.js";
 
 /**

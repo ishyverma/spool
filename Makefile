@@ -4,7 +4,7 @@ export SPOOL_PG_PORT DATABASE_URL
 
 COMPOSE = docker compose -f deploy/compose.yaml
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos demo
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo
 
 install:
 	pnpm install --frozen-lockfile
@@ -45,9 +45,18 @@ typecheck:
 test:
 	pnpm test
 
-# The fault-injection tests alone: database connections killed mid-flight (docs/TESTING.md).
+# The fault-injection tests alone (docs/TESTING.md): database connections killed mid-flight,
+# workers killed with kill -9 and paused past their lease, each checked against a ledger.
 chaos:
 	pnpm exec vitest run stress
+
+# The PRD's long worker-kill run against `make up`'s database: kill -9 a random worker every
+# 2 s, 1,000 times, then check every run against the ledger. About 35 minutes.
+chaos-long:
+	pnpm -r run build
+	CHAOS_KILL_EVERY_MS=2000 CHAOS_MIN_KILLS=1000 CHAOS_RUNS=60 CHAOS_STEPS=6 \
+	CHAOS_STEP_MIN_MS=100 CHAOS_STEP_MAX_MS=1500 pnpm --filter @spool/chaos scenario worker-kill
+	pnpm --filter @spool/chaos scenario zombie
 
 # The M2 demo: a run loses its worker to kill -9 mid-step and resumes on another worker.
 # Needs `make up`; starts its own engine on a free port.

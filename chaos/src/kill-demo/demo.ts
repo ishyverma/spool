@@ -1,15 +1,12 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import postgres from "postgres";
-import { isWorkerEvent, STEPS, WORKFLOW, type WorkerEvent } from "./events.js";
-import { startFakeApi, type FakeApi } from "./fake-api.js";
-import { JsonProcess, waitUntil } from "./processes.js";
+import { engineErrors, programPath, startEngine, triggerRun } from "../harness/engine.js";
+import { isEvent, isWorkerEvent, type WorkerEvent } from "../harness/events.js";
+import { startLedger, type Ledger } from "../harness/ledger.js";
+import { JsonProcess, waitUntil } from "../harness/processes.js";
+import { STEPS, WORKFLOW } from "./steps.js";
 
-// The same from src/ (tests) and dist/ (make demo): both are two levels below the package.
-const packageRoot = new URL("../../", import.meta.url);
-const ENGINE_ENTRY = fileURLToPath(new URL("../engine/dist/main.js", packageRoot));
-const WORKER_ENTRY = fileURLToPath(new URL("dist/kill-demo/worker.js", packageRoot));
+const WORKER_ENTRY = programPath("kill-demo/worker");
 
 export interface DemoOptions {
   readonly databaseUrl: string;
@@ -32,28 +29,6 @@ export interface DemoResult {
   /** From the kill to the second worker starting its attempt at the run. */
   readonly recoveryMs: number;
   readonly events: readonly WorkerEvent[];
-}
-
-interface EngineLog {
-  readonly level: number;
-  readonly msg: string;
-  readonly url?: string;
-}
-
-function isEngineLog(value: unknown): value is EngineLog {
-  return typeof value === "object" && value !== null && "level" in value && "msg" in value;
-}
-
-type EventOf<K extends WorkerEvent["event"]> = Extract<WorkerEvent, { event: K }>;
-
-/** A line predicate for one kind of worker event, optionally with a condition on it. */
-function isEvent<K extends WorkerEvent["event"]>(
-  kind: K,
-  matches: (event: EventOf<K>) => boolean = () => true,
-) {
-  return (line: unknown): line is EventOf<K> =>
-    // TypeScript cannot narrow a union by a generic discriminant; the check makes it true.
-    isWorkerEvent(line) && line.event === kind && matches(line as EventOf<K>);
 }
 
 /**
@@ -98,29 +73,20 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
   };
 
   const sql = postgres(options.databaseUrl, { max: 1, onnotice: () => undefined });
-  const apiKey = randomBytes(24).toString("hex");
   const processes: JsonProcess[] = [];
-  let api: FakeApi | undefined;
+  let api: Ledger | undefined;
   try {
-    api = await startFakeApi((call) => {
+    api = await startLedger((call) => {
       say(
         `api       summarization request with key ${call.key}: ${call.applied ? "applied" : "duplicate key, not applied again"}`,
       );
     });
     const apiUrl = api.url;
-    const engine = new JsonProcess(ENGINE_ENTRY, {
-      DATABASE_URL: options.databaseUrl,
-      SPOOL_API_KEY: apiKey,
-      SPOOL_PORT: "0",
+    const engine = await startEngine(options.databaseUrl, {
       SPOOL_LEASE_SECONDS: String(leaseSeconds),
     });
-    processes.push(engine);
-    const listening = await engine.waitForLine(
-      (line): line is EngineLog & { url: string } =>
-        isEngineLog(line) && line.msg === "listening" && typeof line.url === "string",
-      "the engine to listen",
-    );
-    const url = listening.url;
+    processes.push(engine.process);
+    const { url, apiKey } = engine;
     say(`engine    listening on ${url}, lease ${String(leaseSeconds)} s`);
 
     const workerEnv = (name: string) => ({
@@ -138,7 +104,7 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
     );
     say(`worker-a  connected (pid ${String(victim.pid)})`);
 
-    const runId = await trigger(url, apiKey);
+    const runId = await triggerRun(engine, WORKFLOW, { topic: "durable agents" });
     say(`client    triggered run ${runId}`);
 
     await victim.waitForLine(
@@ -175,8 +141,8 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
     say(`client    run succeeded with ${JSON.stringify(run?.output)}`);
 
     rescuer.signal("SIGTERM");
-    engine.signal("SIGTERM");
-    const [rescuerExit, engineExit] = await Promise.all([rescuer.exited, engine.exited]);
+    engine.process.signal("SIGTERM");
+    const [rescuerExit, engineExit] = await Promise.all([rescuer.exited, engine.process.exited]);
 
     const journal = await sql<{ seq: number; name: string }[]>`
       SELECT seq, name FROM steps WHERE run_id = ${runId} ORDER BY seq`;
@@ -186,7 +152,7 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
     const executedAnywhere = (step: string) =>
       events.filter((e) => e.event === "executing" && e.step === step).length;
     const rescuerAttempt = events.find(isEvent("attempt", (e) => e.worker === "worker-b"));
-    const engineErrors = engine.lines.filter((l) => isEngineLog(l) && l.level >= 50);
+    const errors = engineErrors(engine);
     const expectedOutput = { topic: "durable agents", summary: "2 sources on durable agents" };
 
     const summarizeKey = `${runId}:${String(STEPS.indexOf("summarize"))}`;
@@ -242,8 +208,8 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
       ),
       check(
         "the engine logged no errors",
-        engineErrors.length === 0,
-        `${String(engineErrors.length)} error line(s)`,
+        errors.length === 0,
+        `${String(errors.length)} error line(s)`,
       ),
       check(
         "worker-b and the engine shut down cleanly on SIGTERM",
@@ -263,31 +229,6 @@ export async function runKillDemo(options: DemoOptions): Promise<DemoResult> {
 
 function check(name: string, passed: boolean, detail: string): Check {
   return { name, passed, detail };
-}
-
-async function trigger(url: string, apiKey: string): Promise<string> {
-  const response = await fetch(`${url}/spool.v1.RunService/TriggerRun`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      tenantId: "demo",
-      workflow: WORKFLOW,
-      input: { topic: "durable agents" },
-      idempotencyKey: `kill-demo-${randomUUID()}`,
-    }),
-  });
-  if (!response.ok)
-    throw new Error(`trigger failed: HTTP ${String(response.status)} ${await response.text()}`);
-  const body: unknown = await response.json();
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    !("runId" in body) ||
-    typeof body.runId !== "string"
-  ) {
-    throw new Error("trigger returned no run id");
-  }
-  return body.runId;
 }
 
 async function runRow(sql: postgres.Sql, runId: string) {

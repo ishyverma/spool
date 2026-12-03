@@ -49,7 +49,8 @@ export class JsonProcess {
     return this.#stderr;
   }
 
-  signal(signal: "SIGTERM" | "SIGKILL"): void {
+  /** SIGSTOP and SIGCONT pause and resume the process, as `docker pause` would. */
+  signal(signal: "SIGTERM" | "SIGKILL" | "SIGSTOP" | "SIGCONT"): void {
     if (this.isRunning) this.#child.kill(signal);
   }
 

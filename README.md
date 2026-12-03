@@ -96,7 +96,8 @@ The engine applies database migrations on start and stops gracefully on `SIGTERM
 
 ```sh
 make lint typecheck test
-make chaos   # only the fault-injection tests
+make chaos   # only the fault-injection tests, including kill -9 and zombie workers
+make chaos-long  # the PRD's long run: kill -9 a worker every 2 s, 1,000 times (about 35 min)
 make demo    # the kill -9 demo against `make up`'s database
 make down
 ```

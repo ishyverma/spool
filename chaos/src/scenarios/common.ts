@@ -1,0 +1,56 @@
+import type postgres from "postgres";
+import { programPath, type RunningEngine } from "../harness/engine.js";
+import { JsonProcess } from "../harness/processes.js";
+import type { RunRecord, StepRecord } from "./checker.js";
+
+const WORKER_ENTRY = programPath("scenarios/worker");
+
+export interface WorkerSettings {
+  readonly engine: RunningEngine;
+  readonly ledgerUrl: string;
+  /** Each step takes a random time in this range, in milliseconds. */
+  readonly stepMs: readonly [number, number];
+  readonly concurrency: number;
+}
+
+export function spawnWorker(
+  name: string,
+  settings: WorkerSettings,
+  onLine?: (line: unknown) => void,
+): JsonProcess {
+  return new JsonProcess(
+    WORKER_ENTRY,
+    {
+      SPOOL_URL: settings.engine.url,
+      SPOOL_API_KEY: settings.engine.apiKey,
+      CHAOS_WORKER: name,
+      CHAOS_LEDGER_URL: settings.ledgerUrl,
+      CHAOS_STEP_MIN_MS: String(settings.stepMs[0]),
+      CHAOS_STEP_MAX_MS: String(settings.stepMs[1]),
+      CHAOS_CONCURRENCY: String(settings.concurrency),
+    },
+    onLine,
+  );
+}
+
+const TERMINAL = ["succeeded", "failed", "cancelled"];
+
+export async function terminalCount(sql: postgres.Sql, runIds: readonly string[]): Promise<number> {
+  const [row] = await sql<{ done: number }[]>`
+    SELECT count(*)::int AS done FROM runs
+    WHERE id = ANY(${[...runIds]}::uuid[]) AND status = ANY(${TERMINAL}::text[])`;
+  return row?.done ?? 0;
+}
+
+/** Spool's view of the runs, for the checker: run rows and their journals. */
+export async function loadRuns(
+  sql: postgres.Sql,
+  runIds: readonly string[],
+): Promise<{ runs: RunRecord[]; steps: StepRecord[] }> {
+  const runs = await sql<RunRecord[]>`
+    SELECT id, status, input, output FROM runs WHERE id = ANY(${[...runIds]}::uuid[])`;
+  const steps = await sql<StepRecord[]>`
+    SELECT run_id AS "runId", seq, name, output FROM steps
+    WHERE run_id = ANY(${[...runIds]}::uuid[])`;
+  return { runs: [...runs], steps: [...steps] };
+}
