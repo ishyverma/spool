@@ -26,7 +26,7 @@ afterAll(async () => {
 const LEASE_MS = 30_000;
 
 function deps(metrics: EngineMetrics = createMetrics()) {
-  return { sql: db.sql, metrics, leaseMs: LEASE_MS };
+  return { sql: db.sql, metrics, leaseMs: LEASE_MS, llmPrices: new Map() };
 }
 
 async function trigger(queue: string): Promise<string> {

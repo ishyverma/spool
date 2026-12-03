@@ -131,6 +131,21 @@ describe("step journal", () => {
     await rejectsWith(insertStep(21, "magic", "succeeded"), CHECK_VIOLATION, "steps_kind_check");
   });
 
+  it.each([
+    ["an llm step without its model and tokens", "llm", null, null],
+    ["a run step with a model", "run", "m", 10],
+    ["an llm step with a model but no tokens", "llm", "m", null],
+  ])("rejects %s", async (_case, kind, model, tokens) => {
+    await rejectsWith(
+      db.sql`INSERT INTO steps (run_id, seq, name, kind, status, model, tokens_in, tokens_out,
+                                started_at, finished_at)
+             VALUES (${runId(24)}, 0, 'plan', ${kind}, 'succeeded', ${model}, ${tokens}, ${tokens},
+                     now(), now())`,
+      CHECK_VIOLATION,
+      "steps_llm_check",
+    );
+  });
+
   it("rejects a status that is not final", async () => {
     await rejectsWith(insertStep(22, "run", "running"), CHECK_VIOLATION, "steps_status_check");
   });

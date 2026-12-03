@@ -1,0 +1,2 @@
+ALTER TABLE "steps" ADD COLUMN "model" text;--> statement-breakpoint
+ALTER TABLE "steps" ADD CONSTRAINT "steps_llm_check" CHECK (("steps"."kind" = 'llm') = ("steps"."model" IS NOT NULL) AND ("steps"."model" IS NULL) = ("steps"."tokens_in" IS NULL) AND ("steps"."model" IS NULL) = ("steps"."tokens_out" IS NULL));

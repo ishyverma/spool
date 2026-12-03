@@ -16,6 +16,10 @@ export interface EngineMetrics {
   readonly runsFailed: Counter<"reason">;
   /** Parked runs queued again by the waker: sleeps ended, event waits timed out. */
   readonly runsWoken: Counter;
+  /** Tokens of recorded ctx.llm steps, by model and direction (input or output). */
+  readonly llmTokens: Counter<"model" | "direction">;
+  /** Cost of recorded ctx.llm steps with a configured price, by model. */
+  readonly llmCostUsd: Counter<"model">;
 }
 
 export function createMetrics(): EngineMetrics {
@@ -46,6 +50,18 @@ export function createMetrics(): EngineMetrics {
     runsWoken: new Counter({
       name: "spool_runs_woken_total",
       help: "Parked runs queued again because their sleep ended or their event wait timed out",
+      registers: [registry],
+    }),
+    llmTokens: new Counter({
+      name: "spool_llm_tokens_total",
+      help: "Tokens of recorded model calls (ctx.llm), each step counted once",
+      labelNames: ["model", "direction"],
+      registers: [registry],
+    }),
+    llmCostUsd: new Counter({
+      name: "spool_llm_cost_usd_total",
+      help: "Cost in USD of recorded model calls with a configured price, each step counted once",
+      labelNames: ["model"],
       registers: [registry],
     }),
   };

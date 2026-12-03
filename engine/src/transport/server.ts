@@ -12,6 +12,7 @@ import { detectProtocol } from "./protocol.js";
 import { registerRunService } from "./run-service.js";
 import { MAX_PAYLOAD_BYTES } from "./validation.js";
 import { registerWorkerService } from "./worker-service.js";
+import type { LlmPrices } from "../domain/llm.js";
 import type { RetryPolicy } from "../domain/retry.js";
 
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
@@ -50,6 +51,8 @@ export interface ServerOptions {
   readonly maxConnections: number;
   /** Worker streams at once; more are refused with TOO_MANY_STREAMS. */
   readonly maxWorkerStreams: number;
+  /** Prices ctx.llm steps. */
+  readonly llmPrices: LlmPrices;
 }
 
 export interface RunningServer {
@@ -87,6 +90,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         stopping: options.stopping,
         idleTimeoutMs,
         maxWorkerStreams: options.maxWorkerStreams,
+        llmPrices: options.llmPrices,
       });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.

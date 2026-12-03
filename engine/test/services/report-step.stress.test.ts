@@ -56,7 +56,7 @@ describe("concurrent reports of one step", () => {
     await seedRuns(queue, 20);
     const tasks = await claimAll(queue, 20);
     const pool = victimPool(db.url, 40);
-    const deps = { sql: pool, metrics: createMetrics(), leaseMs: 30_000 };
+    const deps = { sql: pool, metrics: createMetrics(), leaseMs: 30_000, llmPrices: new Map() };
 
     const results = await Promise.all(
       tasks.flatMap((task) =>
@@ -90,7 +90,7 @@ describe("concurrent reports of one step", () => {
     await seedRuns(queue, 20);
     const tasks = await claimAll(queue, 20);
     const pool = victimPool(db.url, 40);
-    const deps = { sql: pool, metrics: createMetrics(), leaseMs: 30_000 };
+    const deps = { sql: pool, metrics: createMetrics(), leaseMs: 30_000, llmPrices: new Map() };
 
     const results = await Promise.all(
       tasks.flatMap((task) =>
@@ -156,7 +156,12 @@ async function churn(queue: string, options: { readonly tolerateConnectionLoss: 
     const lease = { taskId: task.taskId, workerId: owner, attempt: task.attempt };
     // Each report renews the lease; a 1 ms renewal makes the worker die between steps,
     // leaving a partial journal for the next worker to replay.
-    const deps = { sql: pool, metrics, leaseMs: Math.random() < 0.3 ? 1 : 2000 };
+    const deps = {
+      sql: pool,
+      metrics,
+      leaseMs: Math.random() < 0.3 ? 1 : 2000,
+      llmPrices: new Map(),
+    };
     try {
       for (let seq = task.journal.length; seq < STEPS; seq++) {
         executions.push({ runId: task.runId, seq, attempt: task.attempt });

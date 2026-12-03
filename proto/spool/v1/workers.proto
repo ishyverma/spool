@@ -59,6 +59,17 @@ message StepReport {
   google.protobuf.Value output = 6;
   // How long the step ran; a duration, so worker clock skew cannot distort timelines.
   int32 duration_ms = 7;
+  // Set for a model call (ctx.llm): the step is recorded as kind llm with its usage, and
+  // the engine prices it from its configured table.
+  optional LlmUsage llm = 8;
+}
+
+message LlmUsage {
+  // As the provider names it, such as "claude-sonnet-5-5"; at most 128 characters.
+  string model = 1;
+  // From 0 to 100,000,000 each.
+  int32 input_tokens = 2;
+  int32 output_tokens = 3;
 }
 
 // A step's function threw. Answered with an Ack once the failure is recorded and the task

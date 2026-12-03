@@ -27,7 +27,7 @@ afterAll(async () => {
 const LEASE_MS = 30_000;
 
 function deps() {
-  return { sql: db.sql, metrics: createMetrics(), leaseMs: LEASE_MS };
+  return { sql: db.sql, metrics: createMetrics(), leaseMs: LEASE_MS, llmPrices: new Map() };
 }
 
 async function claim(queue: string, workerId = "worker-1"): Promise<TaskAssignment[]> {
