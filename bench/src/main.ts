@@ -51,8 +51,11 @@ const settings = {
   dbPoolSize: number("BENCH_POOL_SIZE", 10),
   drainTimeoutMs: number("BENCH_DRAIN_TIMEOUT_MS", 30_000),
 };
+const logLines: string[] = [];
 const log = (line: string) => {
-  console.log(`${new Date().toISOString().slice(11, 19)}  ${line}`);
+  const stamped = `${new Date().toISOString().slice(11, 19)}  ${line}`;
+  logLines.push(stamped);
+  console.log(stamped);
 };
 const options: ScenarioOptions = {
   repeats: settings.repeats,
@@ -111,6 +114,7 @@ const { directory } = await writeResults(
   points,
   p99LimitMs,
   headline,
+  logLines,
 );
 log(headline);
 log(`results in ${directory}`);

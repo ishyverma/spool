@@ -4,6 +4,20 @@ Durable execution for AI agents on plain Postgres.
 
 **Status: early development.** Runs can be triggered and executed by workers over a bidirectional stream: steps are journalled, leases are kept alive by heartbeats and fenced, a run whose worker dies resumes on another worker with its recorded steps, failed steps are retried with backoff until they succeed or the run fails, a run can sleep for up to a year with `ctx.sleep()`, and it can wait for an approval or webhook with `ctx.waitForEvent()`, both without holding a worker. Model calls made with `ctx.llm()` are recorded with their model, tokens, latency and cost. [`examples/agent`](examples/agent/README.md) is a LangGraph-style research agent with a tool loop and a human approval, running on all of it (`make agent`). `make bench SCENARIO=throughput` runs the load harness ([bench](bench/README.md)). The TypeScript SDK runs workflows with `ctx.step()`. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
 
+## Results
+
+Baseline, measured on a laptop (Apple M3, Postgres 18 in Docker Desktop), before any throughput work. Method, raw data and what limits each number: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+| Measure                          | Result                                                                                    |
+| -------------------------------- | ----------------------------------------------------------------------------------------- |
+| Sustained throughput, one engine | **484 steps/s** (10-step runs; falls behind at 1,000)                                     |
+| Enqueue-to-start at 50% load     | p50 141 ms, p99 255 ms (250 ms poll floor until LISTEN/NOTIFY)                            |
+| Step-to-step ack at 50% load     | p50 12 ms, p99 37 ms                                                                      |
+| What limits it                   | Commit latency: one WAL flush per step transaction (CPU under 40% of a core)              |
+| Chaos (CI, every push)           | `kill -9` of workers mid-run and paused zombie workers: 0 lost steps, 0 duplicate effects |
+
+These are the starting point for M6 (batching, group commit, LISTEN/NOTIFY), which will be measured the same way against the PRD targets (2,000 steps/s, p99 under 50 ms).
+
 ## Run it locally
 
 Requires Node 24, pnpm 12 and Docker.

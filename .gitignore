@@ -4,6 +4,8 @@ coverage/
 .env
 .env.*
 *.log
+# Benchmark run logs are results, kept with the data they explain.
+!bench/results/**/run.log
 .DS_Store
 
 # Private notes, kept local

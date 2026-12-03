@@ -42,13 +42,16 @@
 
 - M5 step 1: the load harness (`bench/`, `make bench SCENARIO=throughput|latency`, D90, D91). Each point runs on a fresh database with the built engine and real SDK worker processes, open-loop HTTP load, and latency read from database timestamps; the throughput scenario ramps until the engine no longer keeps up and reports the highest sustained load and the highest within the p99 target; the latency scenario runs 25/50/75% of a given maximum. Results: CSV, an SVG chart (validated palette, light and dark), a summary naming what limits each point, and hardware and settings. Proven by the percentile, CPU-time and CSV helpers (property-based), the capacity rule, the chart, and two runs against a real engine in CI: one point with every run finished and measured, and a two-point ramp with its results written. A first version measured throughput in a time window, which was noisy at small loads (a 10% shortfall at 30 steps/s); it now counts every step over the whole point.
 
+- M5 step 2: baseline numbers ([docs/BENCHMARKS.md](BENCHMARKS.md), results under `bench/results/`). On the laptop setup (D23), one engine sustains 484 steps/s and falls behind at 1,000; enqueue-to-start p50 is 141 ms and p99 255 ms at 50% load, set by the 250 ms poll; step ack p50 12 ms. No CPU is saturated (engine 38% of a core, Postgres 53% of one of 8). Two diagnostic runs at the failing load showed why: `synchronous_commit=off` made it sustainable and a 4× pool helped less, so the limit is one WAL flush per step transaction, the PRD's stage 1, fixed by batching in M6. Measuring found and fixed a harness bug: results were marked dirty because of untracked earlier results (now only changed tracked files count). The harness now keeps every run's log next to the medians. The README has a results table with these numbers only.
+
 ## Next
 
-- M5 step 2: baseline numbers. Run `make bench SCENARIO=throughput` (3 repeats, 10 s points) and then `latency` on this laptop against Postgres in Docker, commit the results under `bench/results/`, and write `docs/BENCHMARKS.md` (hardware, method, the numbers, what limits them, how they compare with the PRD targets) and the README results table, with only measured numbers.
+- M5 step 3: a quickstart a new user finishes in under 10 minutes (PRD target): an engine image (`deploy/Dockerfile`, multi-stage, non-root) and a Compose service, so `docker compose up` starts Postgres and the engine; the README quickstart (start, trigger, run a 15-line worker, see it finish) and an architecture diagram with the guarantees in five lines; checked by building the image and running the quickstart against it.
 
 ## Not verified
 
-- Claiming has not been measured for throughput; plans were taken at 20,000 tasks only.
+- PRD targets not met by the baseline (docs/BENCHMARKS.md): 2,000 steps/s (484 measured) and enqueue-to-start p99 under 50 ms (255 ms, the poll floor). Both are M6 work.
+- The baseline is from a laptop with everything on one machine and Postgres in Docker Desktop; repeats of one point vary widely (p99 523 ms to 3 s at the overloaded point).
 - Recovery time is lease + reaper interval + the next claim; measured only in a test on a laptop (under 2 s with a 1 s lease), not benchmarked.
 - A completion whose reply was lost and is resent gets `LEASE_LOST` even though the first copy committed; the SDK logs it as possibly applied (D62). Completions are not idempotent on the engine side yet.
 - A failed step's retry waits in Postgres (`run_after`); nothing shows a run's failures or next retry except the database, until a run query API and the dashboard (M8).

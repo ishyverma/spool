@@ -355,8 +355,9 @@ export interface ResultFiles {
 
 /**
  * Writes one scenario's results to `bench/results/<date>-<scenario>-<commit>/`: the raw
- * points (CSV), the run's hardware and settings (JSON), the chart (SVG) and a summary
- * (Markdown) whose table is the chart's data in text.
+ * points (CSV), the run's hardware and settings (JSON), the chart (SVG), a summary
+ * (Markdown) whose table is the chart's data in text, and the log of every run (the CSV
+ * keeps only each point's median).
  */
 export async function writeResults(
   root: string,
@@ -364,6 +365,8 @@ export async function writeResults(
   points: readonly PointResult[],
   p99LimitMs: number,
   headline: string,
+  /** Every line the scenario logged, one per run of each point, kept as `run.log`. */
+  logLines: readonly string[] = [],
 ): Promise<ResultFiles> {
   const directory = join(
     root,
@@ -403,5 +406,6 @@ Postgres: ${Object.entries(meta.postgres)
     renderChart(points, p99LimitMs, `${meta.scenario}: ${headline}`),
   );
   await writeFile(join(directory, "summary.md"), summary);
+  if (logLines.length > 0) await writeFile(join(directory, "run.log"), `${logLines.join("\n")}\n`);
   return { directory };
 }

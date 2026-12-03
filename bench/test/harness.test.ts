@@ -195,10 +195,14 @@ describe("the harness against a real engine", () => {
         settings: { repeats: 1 },
         notes: "",
       };
-      const { directory: out } = await writeResults(directory, meta, result.points, 100, "test");
+      const { directory: out } = await writeResults(directory, meta, result.points, 100, "test", [
+        "run 1",
+        "run 2",
+      ]);
       expect((await readFile(join(out, "points.csv"), "utf8")).trim().split("\n")).toHaveLength(3);
       expect(await readFile(join(out, "chart.svg"), "utf8")).toMatch(/^<svg/);
       expect(await readFile(join(out, "summary.md"), "utf8")).toContain("## What limits it");
+      expect(await readFile(join(out, "run.log"), "utf8")).toBe("run 1\nrun 2\n");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
