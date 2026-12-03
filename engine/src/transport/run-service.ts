@@ -4,6 +4,7 @@ import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import type { AdmissionControl } from "../services/admission.js";
+import type { TaskNotifier } from "../services/notifier.js";
 import { sendEvent } from "../services/send-event.js";
 import { triggerRun, type TriggerRunCommand } from "../services/trigger-run.js";
 import {
@@ -45,6 +46,8 @@ export interface RunServiceDeps {
   readonly sql: Sql;
   readonly admission: AdmissionControl;
   readonly logger: Logger;
+  /** Wakes idle worker streams for new runs and resumed waits. */
+  readonly notifier: TaskNotifier;
 }
 
 export function registerRunService(router: ConnectRouter, deps: RunServiceDeps): void {
@@ -53,6 +56,8 @@ export function registerRunService(router: ConnectRouter, deps: RunServiceDeps):
       deps.admission.check();
       const command = parseTriggerRun(request);
       const result = await triggerRun(deps.sql, command);
+      // After the commit: the run's task is visible to whoever is woken.
+      if (result.created) deps.notifier.claimable(command.queue);
       // Identifiers only: payloads are not logged by default.
       deps.logger.debug(
         {
@@ -72,6 +77,7 @@ export function registerRunService(router: ConnectRouter, deps: RunServiceDeps):
         payload: request.payload,
       });
       const result = await sendEvent(deps.sql, command);
+      if (result.resumedRunIds.length > 0) deps.notifier.claimableAnywhere();
       deps.logger.debug(
         {
           eventId: result.eventId,

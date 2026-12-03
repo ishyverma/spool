@@ -15,6 +15,8 @@ export interface WakerOptions {
   readonly intervalMs: number;
   readonly metrics: EngineMetrics;
   readonly logger: Logger;
+  /** Told when runs were queued again, so idle streams can claim them (D98). */
+  readonly onClaimable?: () => void;
   /** Runs woken per statement; defaults to the claim batch cap. */
   readonly batchSize?: number;
 }
@@ -45,7 +47,10 @@ export function startWaker(options: WakerOptions): Waker {
       metrics.runsWoken.inc(runIds.length);
       if (runIds.length < batchSize) break;
     }
-    if (woken > 0) logger.debug({ woken }, "parked runs queued again");
+    if (woken > 0) {
+      logger.debug({ woken }, "parked runs queued again");
+      options.onClaimable?.();
+    }
     return woken;
   };
 

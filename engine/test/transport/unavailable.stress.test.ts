@@ -5,6 +5,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMetrics } from "../../src/observability/metrics.js";
+import { TaskNotifier } from "../../src/services/notifier.js";
 import { Wakeups } from "../../src/services/wakeups.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import { startServer, type RunningServer } from "../../src/transport/server.js";
@@ -34,6 +35,7 @@ describe("database connection loss seen by API clients", () => {
     const codes = new Map<Code, number>();
 
     try {
+      const wakeups = new Wakeups();
       server = await startServer({
         sql: pool,
         logger: pino(
@@ -65,7 +67,8 @@ describe("database connection loss seen by API clients", () => {
         maxWorkerStreams: 1000,
         llmPrices: new Map(),
         groupCommit: { maxBatch: 100, maxFlushes: 4 },
-        wakeups: new Wakeups(),
+        wakeups,
+        notifier: new TaskNotifier(wakeups, () => Promise.resolve(), pino({ level: "silent" })),
       });
       const client = runClient(server.url);
       await Promise.all(

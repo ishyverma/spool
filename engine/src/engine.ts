@@ -5,6 +5,7 @@ import { startQueueDepthMonitor } from "./loops/queue-depth.js";
 import { startReaper } from "./loops/reaper.js";
 import { startTaskListener } from "./loops/listener.js";
 import { startWaker } from "./loops/waker.js";
+import { TaskNotifier } from "./services/notifier.js";
 import { Wakeups } from "./services/wakeups.js";
 import { createMetrics } from "./observability/metrics.js";
 import { AdmissionControl } from "./services/admission.js";
@@ -32,6 +33,11 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
   const metrics = createMetrics();
   const stopping = new AbortController();
 
+  // Started in order and stopped in reverse; whatever started before a failure is stopped.
+  const stops: (() => Promise<void>)[] = [async () => sql.end()];
+  const stopAll = async () => {
+    for (const stop of stops.toReversed()) await stop();
+  };
   try {
     const monitor = await startQueueDepthMonitor({
       sql,
@@ -39,6 +45,16 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
       intervalMs: QUEUE_DEPTH_INTERVAL_MS,
       logger,
     });
+    stops.push(() => monitor.stop());
+    // LISTEN needs a session: it would never hear a notification through a pooler.
+    const wakeups = new Wakeups();
+    const listener = await startTaskListener({
+      databaseUrl: config.directDatabaseUrl,
+      wakeups,
+      logger,
+    });
+    stops.push(() => listener.stop());
+    const notifier = new TaskNotifier(wakeups, (payload) => listener.publish(payload), logger);
     // Every replica reaps; SKIP LOCKED keeps them from releasing a task twice.
     const reaper = startReaper({
       sql,
@@ -46,50 +62,43 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
       maxLeaseExpiries: config.maxLeaseExpiries,
       metrics,
       logger,
+      onClaimable: () => {
+        notifier.claimableAnywhere();
+      },
     });
+    stops.push(() => reaper.stop());
     // Every replica wakes sleepers too; SKIP LOCKED keeps them from waking a run twice.
-    const waker = startWaker({ sql, intervalMs: config.wakerIntervalMs, metrics, logger });
-    const wakeups = new Wakeups();
-    let listener: Awaited<ReturnType<typeof startTaskListener>> | undefined;
-    try {
-      // LISTEN needs a session too: it would never hear a notification through a pooler.
-      listener = await startTaskListener({
-        databaseUrl: config.directDatabaseUrl,
-        wakeups,
-        logger,
-      });
-      const server = await startServer({
-        ...config,
-        sql,
-        logger,
-        admission,
-        metrics,
-        wakeups,
-        stopping: stopping.signal,
-      });
-      const listening = listener;
-      return {
-        url: server.url,
-        async stop() {
-          // Worker streams stop claiming and end; then requests drain, then the loops stop.
-          stopping.abort();
-          await server.close();
-          await listening.stop();
-          await reaper.stop();
-          await waker.stop();
-          await monitor.stop();
-          await sql.end();
-        },
-      };
-    } catch (error) {
-      await listener?.stop();
-      await reaper.stop();
-      await waker.stop();
-      await monitor.stop();
-      throw error;
-    }
+    const waker = startWaker({
+      sql,
+      intervalMs: config.wakerIntervalMs,
+      metrics,
+      logger,
+      onClaimable: () => {
+        notifier.claimableAnywhere();
+      },
+    });
+    stops.push(() => waker.stop());
+    const server = await startServer({
+      ...config,
+      sql,
+      logger,
+      admission,
+      metrics,
+      wakeups,
+      notifier,
+      stopping: stopping.signal,
+    });
+    return {
+      url: server.url,
+      async stop() {
+        // Worker streams stop claiming and end; then requests drain, then the loops stop.
+        stopping.abort();
+        await server.close();
+        await stopAll();
+      },
+    };
   } catch (error) {
-    await sql.end();
+    await stopAll();
     throw error;
   }
 }

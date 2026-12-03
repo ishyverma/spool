@@ -18,6 +18,7 @@ import {
 import type { EngineMetrics } from "../observability/metrics.js";
 import type { TaskAssignment } from "../services/claim-tasks.js";
 import { GroupCommit } from "../services/group-commit.js";
+import type { TaskNotifier } from "../services/notifier.js";
 import type { Wakeups } from "../services/wakeups.js";
 import { reportSteps, type ReportStepCommand } from "../services/report-step.js";
 import {
@@ -138,6 +139,8 @@ export interface WorkerServiceDeps {
   readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
   /** Where idle streams wait for work (D95). */
   readonly wakeups: Wakeups;
+  /** Announces tasks a stream's request made claimable (D98). */
+  readonly notifier: TaskNotifier;
 }
 
 function taskMessage(task: TaskAssignment): Response {

@@ -10,6 +10,7 @@ import { claimTasksForWorker, type TaskAssignment } from "./claim-tasks.js";
 import { completeTask } from "./complete-task.js";
 import { failStep, type FailStepOutcome } from "./fail-step.js";
 import type { ReportStepCommand } from "./report-step.js";
+import type { TaskNotifier } from "./notifier.js";
 import type { Wakeups } from "./wakeups.js";
 import { sleepRun } from "./sleep-run.js";
 import { waitForEvent, type WaitOutcome } from "./wait-for-event.js";
@@ -39,6 +40,8 @@ export interface WorkerSessionDeps {
   readonly llmPrices: LlmPrices;
   /** Where idle streams wait for a LISTEN notification, or the poll interval at most. */
   readonly wakeups: Wakeups;
+  /** Announces tasks this session made claimable (a wait that found its event). */
+  readonly notifier: TaskNotifier;
   /** Records step reports, grouped with other streams' reports into shared transactions. */
   readonly stepReports: {
     submit(command: ReportStepCommand): Promise<{ readonly recorded: boolean }>;
@@ -172,8 +175,11 @@ export class WorkerSession {
     return sleepRun(this.deps, { ...request, workerId: this.identity.workerId });
   }
 
-  waitForEvent(request: EventWaitRequest): Promise<WaitOutcome> {
-    return waitForEvent(this.deps, { ...request, workerId: this.identity.workerId });
+  async waitForEvent(request: EventWaitRequest): Promise<WaitOutcome> {
+    const outcome = await waitForEvent(this.deps, { ...request, workerId: this.identity.workerId });
+    // The event had arrived: the run's task is back in the queue, claimable now.
+    if (outcome === "received") this.deps.notifier.claimable(this.identity.queue);
+    return outcome;
   }
 
   async complete(completion: Completion): Promise<void> {

@@ -7,6 +7,7 @@ import type { LlmPrices } from "../../src/domain/llm.js";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import { startTaskListener } from "../../src/loops/listener.js";
+import { TaskNotifier } from "../../src/services/notifier.js";
 import { Wakeups } from "../../src/services/wakeups.js";
 import { startServer, type RunningServer } from "../../src/transport/server.js";
 import type { TestDatabase } from "./database.js";
@@ -53,10 +54,16 @@ export async function startTestServer(
     options.listen === false
       ? undefined
       : await startTaskListener({ databaseUrl: db.url, wakeups, logger });
+  const notifier = new TaskNotifier(
+    wakeups,
+    (payload) => listener?.publish(payload) ?? Promise.resolve(),
+    logger,
+  );
   const server = await startServer({
     sql: options.sql ?? db.sql,
     logger,
     wakeups,
+    notifier,
     admission:
       options.admission ?? new AdmissionControl({ maxQueueDepth: 1_000_000, retryAfterSeconds: 1 }),
     metrics: options.metrics ?? createMetrics(),
