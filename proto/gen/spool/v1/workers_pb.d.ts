@@ -68,6 +68,12 @@ export declare type ConnectRequest = Message<"spool.v1.ConnectRequest"> & {
      */
     value: WaitForEvent;
     case: "waitForEvent";
+  } | {
+    /**
+     * @generated from field: spool.v1.Throttle throttle = 9;
+     */
+    value: Throttle;
+    case: "throttle";
   } | { case: undefined; value?: undefined };
 };
 
@@ -416,6 +422,67 @@ export declare type WaitForEvent = Message<"spool.v1.WaitForEvent"> & {
 export declare const WaitForEventSchema: GenMessage<WaitForEvent>;
 
 /**
+ * Takes a token from a rate limit's bucket before a step (a step or model call with a
+ * rateLimit option), recorded as step `seq` in the same transaction, so a replay never
+ * takes it twice. Answered with an Ack whose wait_ms is 0 when the token is due now: the
+ * run goes on. Otherwise the run is parked like a Sleep until the token is due; the worker
+ * stops the run, and whoever runs it next replays this step and makes the call. A key with
+ * no limit set answers 0. Fenced like a step report.
+ *
+ * @generated from message spool.v1.Throttle
+ */
+export declare type Throttle = Message<"spool.v1.Throttle"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * @generated from field: int64 task_id = 2;
+   */
+  taskId: bigint;
+
+  /**
+   * @generated from field: int32 attempt = 3;
+   */
+  attempt: number;
+
+  /**
+   * Must be the next step, or this request again after a lost reply.
+   *
+   * @generated from field: int32 seq = 4;
+   */
+  seq: number;
+
+  /**
+   * Stable across replays; checked against the journal.
+   *
+   * @generated from field: string name = 5;
+   */
+  name: string;
+
+  /**
+   * The rate limit, set with LimitsService.SetRateLimit; at most 128 characters.
+   *
+   * @generated from field: string key = 6;
+   */
+  key: string;
+
+  /**
+   * Tokens to take, from 1 to 1,000,000: 1 for one request.
+   *
+   * @generated from field: int32 cost = 7;
+   */
+  cost: number;
+};
+
+/**
+ * Describes the message spool.v1.Throttle.
+ * Use `create(ThrottleSchema)` to create a new message.
+ */
+export declare const ThrottleSchema: GenMessage<Throttle>;
+
+/**
  * @generated from message spool.v1.StepError
  */
 export declare type StepError = Message<"spool.v1.StepError"> & {
@@ -684,6 +751,14 @@ export declare type Ack = Message<"spool.v1.Ack"> & {
    * @generated from field: bool recorded = 2;
    */
   recorded: boolean;
+
+  /**
+   * For a Throttle: 0 when the run goes on now; otherwise how long until its token is due,
+   * during which the run is parked and the worker must stop it.
+   *
+   * @generated from field: int64 wait_ms = 3;
+   */
+  waitMs: bigint;
 };
 
 /**

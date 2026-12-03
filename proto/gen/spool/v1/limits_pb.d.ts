@@ -82,6 +82,84 @@ export declare type DeleteConcurrencyLimitResponse = Message<"spool.v1.DeleteCon
 export declare const DeleteConcurrencyLimitResponseSchema: GenMessage<DeleteConcurrencyLimitResponse>;
 
 /**
+ * @generated from message spool.v1.SetRateLimitRequest
+ */
+export declare type SetRateLimitRequest = Message<"spool.v1.SetRateLimitRequest"> & {
+  /**
+   * The key steps name in their rateLimit option.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The most tokens the bucket holds, from 1 to 1,000,000: the largest burst.
+   *
+   * @generated from field: int32 capacity = 2;
+   */
+  capacity: number;
+
+  /**
+   * Tokens added per second, above 0 and at most 1,000,000.
+   *
+   * @generated from field: double refill_per_second = 3;
+   */
+  refillPerSecond: number;
+};
+
+/**
+ * Describes the message spool.v1.SetRateLimitRequest.
+ * Use `create(SetRateLimitRequestSchema)` to create a new message.
+ */
+export declare const SetRateLimitRequestSchema: GenMessage<SetRateLimitRequest>;
+
+/**
+ * @generated from message spool.v1.SetRateLimitResponse
+ */
+export declare type SetRateLimitResponse = Message<"spool.v1.SetRateLimitResponse"> & {
+};
+
+/**
+ * Describes the message spool.v1.SetRateLimitResponse.
+ * Use `create(SetRateLimitResponseSchema)` to create a new message.
+ */
+export declare const SetRateLimitResponseSchema: GenMessage<SetRateLimitResponse>;
+
+/**
+ * @generated from message spool.v1.DeleteRateLimitRequest
+ */
+export declare type DeleteRateLimitRequest = Message<"spool.v1.DeleteRateLimitRequest"> & {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key: string;
+};
+
+/**
+ * Describes the message spool.v1.DeleteRateLimitRequest.
+ * Use `create(DeleteRateLimitRequestSchema)` to create a new message.
+ */
+export declare const DeleteRateLimitRequestSchema: GenMessage<DeleteRateLimitRequest>;
+
+/**
+ * @generated from message spool.v1.DeleteRateLimitResponse
+ */
+export declare type DeleteRateLimitResponse = Message<"spool.v1.DeleteRateLimitResponse"> & {
+  /**
+   * False when the key had no rate limit.
+   *
+   * @generated from field: bool deleted = 1;
+   */
+  deleted: boolean;
+};
+
+/**
+ * Describes the message spool.v1.DeleteRateLimitResponse.
+ * Use `create(DeleteRateLimitResponseSchema)` to create a new message.
+ */
+export declare const DeleteRateLimitResponseSchema: GenMessage<DeleteRateLimitResponse>;
+
+/**
  * Flow control an operator sets: how many runs of a concurrency key may run at once.
  *
  * @generated from service spool.v1.LimitsService
@@ -107,6 +185,28 @@ export declare const LimitsService: GenService<{
     methodKind: "unary";
     input: typeof DeleteConcurrencyLimitRequestSchema;
     output: typeof DeleteConcurrencyLimitResponseSchema;
+  },
+  /**
+   * Sets a key's rate limit as a token bucket, replacing any earlier one: at most `capacity`
+   * calls at once, refilled at `refill_per_second`. For 500 requests a minute, capacity 500
+   * and refill 500/60. A new bucket starts full; a changed one keeps its tokens.
+   *
+   * @generated from rpc spool.v1.LimitsService.SetRateLimit
+   */
+  setRateLimit: {
+    methodKind: "unary";
+    input: typeof SetRateLimitRequestSchema;
+    output: typeof SetRateLimitResponseSchema;
+  },
+  /**
+   * Removes a key's rate limit, so steps naming it are no longer limited.
+   *
+   * @generated from rpc spool.v1.LimitsService.DeleteRateLimit
+   */
+  deleteRateLimit: {
+    methodKind: "unary";
+    input: typeof DeleteRateLimitRequestSchema;
+    output: typeof DeleteRateLimitResponseSchema;
   },
 }>;
 

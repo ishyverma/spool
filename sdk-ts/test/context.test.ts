@@ -7,17 +7,25 @@ import {
   type WaitRequest,
   type StepFailure,
   type StepResult,
+  type ThrottleRequest,
 } from "../src/context.js";
 import {
   LeaseLostError,
   NonRetryableError,
   RunSleepingError,
+  RunThrottledError,
   RunWaitingError,
   StepFailedError,
   StepMismatchError,
 } from "../src/errors.js";
 
-function context(journal: RecordedStep[], controller = new AbortController()) {
+function context(
+  journal: RecordedStep[],
+  controller = new AbortController(),
+  /** What the engine answers each throttle in turn: ms until the token is due; 0 after. */
+  tokenWaits: number[] = [],
+) {
+  const throttles: ThrottleRequest[] = [];
   const recorded: StepResult[] = [];
   const failures: StepFailure[] = [];
   const sleeps: SleepRequest[] = [];
@@ -44,11 +52,15 @@ function context(journal: RecordedStep[], controller = new AbortController()) {
       waits.push(wait);
       return Promise.resolve();
     },
+    recordThrottle: (throttle) => {
+      throttles.push(throttle);
+      return Promise.resolve(tokenWaits.shift() ?? 0);
+    },
     stop: (reason) => {
       controller.abort(reason);
     },
   });
-  return { ctx, recorded, failures, sleeps, waits, controller };
+  return { ctx, recorded, failures, sleeps, waits, throttles, controller };
 }
 
 describe("ctx.step", () => {
@@ -220,6 +232,7 @@ describe("ctx.step", () => {
       recordFailure: () => Promise.reject(new LeaseLostError()),
       recordSleep: () => Promise.resolve(),
       recordWait: () => Promise.resolve(),
+      recordThrottle: () => Promise.resolve(0),
       stop: () => undefined,
     });
 
@@ -270,6 +283,7 @@ describe("ctx.step", () => {
       recordFailure: () => Promise.resolve(),
       recordSleep: () => Promise.resolve(),
       recordWait: () => Promise.resolve(),
+      recordThrottle: () => Promise.resolve(0),
       stop: () => undefined,
     });
 
@@ -328,6 +342,7 @@ describe("ctx.idempotencyKey", () => {
         recordFailure: () => Promise.resolve(),
         recordSleep: () => Promise.resolve(),
         recordWait: () => Promise.resolve(),
+        recordThrottle: () => Promise.resolve(0),
         stop: () => undefined,
       });
       await ctx.step("plan", () => 1);
@@ -364,6 +379,7 @@ describe("ctx.idempotencyKey", () => {
       recordFailure: () => Promise.resolve(),
       recordSleep: () => Promise.resolve(),
       recordWait: () => Promise.resolve(),
+      recordThrottle: () => Promise.resolve(0),
       stop: () => undefined,
     });
     const { ctx } = context([]);
@@ -469,6 +485,7 @@ describe("ctx.sleep", () => {
       recordFailure: () => Promise.resolve(),
       recordSleep: () => Promise.reject(new LeaseLostError()),
       recordWait: () => Promise.resolve(),
+      recordThrottle: () => Promise.resolve(0),
       stop: () => undefined,
     });
     await expect(ctx.sleep(10)).rejects.toBeInstanceOf(LeaseLostError);
@@ -601,5 +618,75 @@ describe("ctx.llm", () => {
     expect(failures).toMatchObject([
       { name: "plan", retryable: true, error: { message: "overloaded" } },
     ]);
+  });
+});
+
+describe("a step's rate limit", () => {
+  it("takes the token at its own position first, then runs the step after it", async () => {
+    const { ctx, throttles, recorded } = context([]);
+    let calls = 0;
+
+    const output = await ctx.llm(
+      "answer",
+      () => {
+        calls += 1;
+        return { output: "hi", model: "m", inputTokens: 1, outputTokens: 1 };
+      },
+      { rateLimit: "provider" },
+    );
+
+    expect(output).toBe("hi");
+    expect(calls).toBe(1);
+    expect(throttles).toEqual([{ seq: 0, name: "(rate:provider)", key: "provider", cost: 1 }]);
+    expect(recorded.map((step) => [step.seq, step.name])).toEqual([[1, "answer"]]);
+  });
+
+  it("stops the run without calling the step when its token is not due yet", async () => {
+    const { ctx, controller, recorded } = context([], new AbortController(), [1500]);
+    let calls = 0;
+
+    const call = ctx.step(
+      "search",
+      () => {
+        calls += 1;
+        return 1;
+      },
+      { rateLimit: "provider" },
+    );
+
+    await expect(call).rejects.toBeInstanceOf(RunThrottledError);
+    await expect(call).rejects.toMatchObject({ key: "provider", waitMs: 1500 });
+    expect(calls).toBe(0);
+    expect(recorded).toEqual([]);
+    expect(controller.signal.reason).toBeInstanceOf(RunThrottledError);
+  });
+
+  it("replays a recorded token without taking another, then runs the step", async () => {
+    const { ctx, throttles, recorded } = context([
+      { seq: 0, name: "(rate:provider)", output: { key: "provider", waitMs: 800 } },
+    ]);
+
+    expect(await ctx.step("search", () => 7, { rateLimit: "provider" })).toBe(7);
+    expect(throttles).toEqual([]);
+    expect(recorded.map((step) => step.seq)).toEqual([1]);
+  });
+
+  it("reports a step whose rate limit was added mid-run as a mismatch", async () => {
+    const { ctx } = context([{ seq: 0, name: "search", output: 1 }]);
+
+    await expect(ctx.step("search", () => 1, { rateLimit: "provider" })).rejects.toBeInstanceOf(
+      StepMismatchError,
+    );
+  });
+
+  it.each([
+    ["an empty key", { rateLimit: "" }],
+    ["a key over 128 characters", { rateLimit: "k".repeat(129) }],
+    ["bad maxAttempts with a key", { rateLimit: "provider", maxAttempts: 0 }],
+  ])("rejects %s before taking a token", async (_case, options) => {
+    const { ctx, throttles } = context([]);
+
+    await expect(ctx.step("search", () => 1, options)).rejects.toBeInstanceOf(RangeError);
+    expect(throttles).toEqual([]);
   });
 });

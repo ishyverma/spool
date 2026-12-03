@@ -18,6 +18,7 @@ import type { ReportStepCommand } from "./report-step.js";
 import type { TaskNotifier } from "./notifier.js";
 import type { Wakeups } from "./wakeups.js";
 import { sleepRun } from "./sleep-run.js";
+import { throttleStep, type ThrottleOutcome } from "./throttle-step.js";
 import { waitForEvent, type WaitOutcome } from "./wait-for-event.js";
 import type { LlmPrices, LlmUsage } from "../domain/llm.js";
 import type { RetryPolicy } from "../domain/retry.js";
@@ -89,6 +90,13 @@ export interface EventWaitRequest extends LeaseRef {
   readonly eventName: string;
   readonly match: JsonValue;
   readonly timeoutMs: number;
+}
+
+export interface ThrottleRequest extends LeaseRef {
+  readonly seq: number;
+  readonly name: string;
+  readonly key: string;
+  readonly cost: number;
 }
 
 export interface Completion extends LeaseRef {
@@ -190,6 +198,11 @@ export class WorkerSession {
 
   sleep(request: SleepRequest): Promise<void> {
     return sleepRun(this.#leaseEnding, { ...request, workerId: this.identity.workerId });
+  }
+
+  /** Takes a rate limit's token before a step; a wait over 0 means the run parked. */
+  throttle(request: ThrottleRequest): Promise<ThrottleOutcome> {
+    return throttleStep(this.#leaseEnding, { ...request, workerId: this.identity.workerId });
   }
 
   async waitForEvent(request: EventWaitRequest): Promise<WaitOutcome> {

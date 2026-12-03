@@ -114,6 +114,25 @@ export class StepFailedError extends SpoolError {
  * queues it again for any worker once the time has passed. Thrown out of ctx.sleep to stop
  * the workflow on this worker; let it propagate.
  */
+/**
+ * Stops a run whose step must wait for its rate limit (StepOptions.rateLimit): its token is
+ * reserved and the run resumes on a worker once the token is due, without holding this one.
+ */
+export class RunThrottledError extends SpoolError {
+  override readonly name = "RunThrottledError";
+  override readonly code = "RUN_THROTTLED";
+  override readonly retryable = false;
+
+  constructor(
+    readonly key: string,
+    readonly waitMs: number,
+  ) {
+    super(
+      `the run waits ${String(waitMs)} ms for rate limit "${key}"; it resumes on a worker after that`,
+    );
+  }
+}
+
 export class RunSleepingError extends SpoolError {
   override readonly name = "RunSleepingError";
   override readonly code = "RUN_SLEEPING";

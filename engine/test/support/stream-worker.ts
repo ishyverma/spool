@@ -193,6 +193,24 @@ export class StreamWorker {
     return this.reply(requestId);
   }
 
+  throttle(throttle: {
+    taskId: bigint;
+    attempt: number;
+    seq: number;
+    key: string;
+    cost?: number;
+    name?: string;
+  }) {
+    const requestId = this.#nextRequestId++;
+    this.send({
+      kind: {
+        case: "throttle",
+        value: { name: `(rate:${throttle.key})`, cost: 1, ...throttle, requestId },
+      },
+    });
+    return this.reply(requestId);
+  }
+
   complete(completion: { taskId: bigint; attempt: number; output: JsonValue }) {
     const requestId = this.#nextRequestId++;
     this.send({

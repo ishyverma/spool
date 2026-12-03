@@ -26,6 +26,7 @@ message ConnectRequest {
     StepFailure step_failure = 6;
     Sleep sleep = 7;
     WaitForEvent wait_for_event = 8;
+    Throttle throttle = 9;
   }
 }
 
@@ -129,6 +130,26 @@ message WaitForEvent {
   int64 timeout_ms = 8;
 }
 
+// Takes a token from a rate limit's bucket before a step (a step or model call with a
+// rateLimit option), recorded as step `seq` in the same transaction, so a replay never
+// takes it twice. Answered with an Ack whose wait_ms is 0 when the token is due now: the
+// run goes on. Otherwise the run is parked like a Sleep until the token is due; the worker
+// stops the run, and whoever runs it next replays this step and makes the call. A key with
+// no limit set answers 0. Fenced like a step report.
+message Throttle {
+  uint64 request_id = 1;
+  int64 task_id = 2;
+  int32 attempt = 3;
+  // Must be the next step, or this request again after a lost reply.
+  int32 seq = 4;
+  // Stable across replays; checked against the journal.
+  string name = 5;
+  // The rate limit, set with LimitsService.SetRateLimit; at most 128 characters.
+  string key = 6;
+  // Tokens to take, from 1 to 1,000,000: 1 for one request.
+  int32 cost = 7;
+}
+
 message StepError {
   // The error's class, such as "TypeError" or "RateLimitError".
   string type = 1;
@@ -198,6 +219,9 @@ message Ack {
   uint64 request_id = 1;
   // False when a step report changed nothing because the step was already recorded.
   bool recorded = 2;
+  // For a Throttle: 0 when the run goes on now; otherwise how long until its token is due,
+  // during which the run is parked and the worker must stop it.
+  int64 wait_ms = 3;
 }
 
 // A request failed; the stream stays open.

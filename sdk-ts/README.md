@@ -81,6 +81,16 @@ const plan = await ctx.llm("plan", async () => {
 
 A replay returns the stored answer without calling the model again, so a recorded call is never paid for twice. A call that throws is retried like any step and records no usage; usage that is not a model name and two whole token counts fails the step for good, because it is a bug in the function.
 
+### Rate limits
+
+Give a step or model call a `rateLimit` key to keep it within a provider's limit, set on the engine with `LimitsService.SetRateLimit` (for 500 requests a minute: capacity 500, refill 500/60 per second):
+
+```ts
+const answer = await ctx.llm("answer", callModel, { rateLimit: "anthropic" });
+```
+
+Before the call first runs, the engine takes a token from the key's bucket and records that as its own step, `(rate:anthropic)`, just before this one. If no token is due yet, the run stops on this worker without holding it and resumes, already holding its reserved token, once it is due. A replay or retry never takes a second token. A key with no limit set does not limit.
+
 ## Sleeping and waiting for events
 
 A run can pause for minutes or months without holding a worker, a lease or a connection:

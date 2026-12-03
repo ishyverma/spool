@@ -86,6 +86,18 @@ const sleepSchema = z.object({
   durationMs: z.bigint().min(0n).max(BigInt(MAX_SLEEP_MS)).transform(Number),
 });
 
+/** Far above any real request cost; keeps the value a plain int. */
+const MAX_THROTTLE_COST = 1_000_000;
+
+const throttleSchema = z.object({
+  taskId,
+  attempt,
+  seq: z.number().int().min(0),
+  name,
+  key: name,
+  cost: z.number().int().min(1).max(MAX_THROTTLE_COST),
+});
+
 /** A wait's match is a filter, not data: 16 KiB is ample and bounds the waits row. */
 const MAX_MATCH_BYTES = 16 * 1024;
 
@@ -394,6 +406,21 @@ async function answer(
         return { kind: { case: "ack", value: { requestId, recorded: true } } };
       } catch (error) {
         return failure(requestId, error, log.child(context), "Sleep");
+      }
+    }
+    case "throttle": {
+      const { requestId } = request.value;
+      const context = { taskId: String(request.value.taskId), stepSeq: request.value.seq };
+      try {
+        const throttle = parseOrThrow(throttleSchema, request.value);
+        const { waitMs } = await session.throttle(throttle);
+        if (waitMs > 0)
+          log.debug({ ...context, key: throttle.key, waitMs }, "run waiting for a rate limit");
+        return {
+          kind: { case: "ack", value: { requestId, recorded: true, waitMs: BigInt(waitMs) } },
+        };
+      } catch (error) {
+        return failure(requestId, error, log.child(context), "Throttle");
       }
     }
     case "waitForEvent": {

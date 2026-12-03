@@ -7,6 +7,7 @@ import { createConnectTransport } from "@connectrpc/connect-node";
 import {
   ConnectRequestSchema,
   WorkerService,
+  type Ack,
   type ClaimedTask,
   type ConnectRequest,
   type ConnectResponse,
@@ -27,6 +28,7 @@ import {
   NonRetryableError,
   RequestFailedError,
   RunSleepingError,
+  RunThrottledError,
   RunWaitingError,
   StepFailedError,
   StepMismatchError,
@@ -472,6 +474,14 @@ export class Worker {
           { ...fields, stepSeq: sleep.seq },
         );
       },
+      recordThrottle: async (throttle) => {
+        const ack = await this.#deliver(
+          (requestId) => ({ case: "throttle", value: { requestId, ...lease, ...throttle } }),
+          signal,
+          { ...fields, stepSeq: throttle.seq },
+        );
+        return Number(ack.waitMs);
+      },
       recordWait: async (wait) => {
         await this.#deliver(
           (requestId) => ({
@@ -535,6 +545,11 @@ export class Worker {
   #logStop(error: unknown, fields: Record<string, unknown>): void {
     if (error instanceof RunSleepingError) {
       this.#logger.info({ ...fields, sleepMs: error.durationMs }, "run sleeping");
+    } else if (error instanceof RunThrottledError) {
+      this.#logger.info(
+        { ...fields, rateLimit: error.key, waitMs: error.waitMs },
+        "run waiting for a rate limit",
+      );
     } else if (error instanceof RunWaitingError) {
       this.#logger.info({ ...fields, event: error.event }, "run waiting for an event");
     } else if (error instanceof LeaseLostError && error.afterResend) {
@@ -564,13 +579,14 @@ export class Worker {
 
   /**
    * Sends a request until it is acknowledged, resending with backoff across disconnects and
-   * retryable failures. Throws on a non-retryable failure, or when the run's signal aborts.
+   * retryable failures, and returns the ack. Throws on a non-retryable failure, or when the
+   * run's signal aborts.
    */
   async #deliver(
     build: (requestId: bigint) => RequestKind,
     signal: AbortSignal,
     fields: Record<string, unknown>,
-  ): Promise<void> {
+  ): Promise<Ack> {
     let resent = false;
     for (let attempt = 0; ; attempt += 1) {
       if (attempt > 0) await sleep(backoffDelay(attempt - 1, this.#backoff), signal);
@@ -584,7 +600,7 @@ export class Worker {
         resent = true;
         continue;
       }
-      if (reply.case === "ack") return;
+      if (reply.case === "ack") return reply.value;
       if (reply.case === "heartbeatAck") {
         throw new Error("the engine answered a request with a heartbeat ack");
       }
