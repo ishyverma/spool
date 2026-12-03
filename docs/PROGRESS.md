@@ -60,14 +60,15 @@
 
 - M6 step 5, second half: the scale-out benchmark (`make bench SCENARIO=scale-out`). The harness runs N engines per point with workers and triggers spread across them; the two-engine end-to-end harness test runs in CI. Measured on the laptop: 1 engine 9,888 steps/s, 2 engines 11,080 (1.12×), 4 engines under 8,000. Two measured causes: one machine shared by everything (over 4.6 of 8 cores at 4 engines in the measured processes alone), and group commit batching per engine, so Postgres CPU per step rose 27% at 2 engines and 74% at 4. The PRD's 3× needs engines on machines apart from Postgres (D23).
 
-- M6 step 6, in progress: the soak scenario (`make bench SCENARIO=soak`) samples throughput, the hot `tasks` table and the history tables every 30 s during a steady load, and reports the throughput drift. The first run (30 minutes at 690 runs/s, about 70% of the maximum) was stopped partway because the laptop ran low on memory, so there is no soak result yet. Cleaning up after it found that a crashed harness left its engine and workers running: harness children are now killed when the harness exits, crashes or is interrupted.
+- M6 step 6: the soak (`make bench SCENARIO=soak`) and hot/cold hygiene. 7.5 minutes at 495 runs/s (50% of the maximum), three runs: no throughput decay, `tasks` between 7 and 23 MiB with autovacuum keeping up, `steps` grown 14×. History stays unpartitioned until retention (D100). The soak's latency tail found two defects, both fixed and tested: notifying inside the commit serialised commits behind the disk (D98, migration 0006 drops the triggers), and heartbeats deadlocked with step batches by locking in another order (D99). What tail remains follows the laptop's swapping, shown by an interleaved A/B of the old and new commits and per-second `vm_stat` samples (docs/BENCHMARKS.md, Soak). Crashed harnesses no longer leave engines and workers running.
 
 ## Next
 
-- M6 step 6: run the soak (waiting on the laptop's memory: a lighter run, such as 15 minutes at 50% of the maximum, fits better), then decide history partitioning on its evidence: if throughput stays flat and `tasks` stays small while the history grows, partitioning waits for retention (F19, P2), with the measurement recorded.
+- M7: flow control: concurrency limits and token-bucket rate limits (F10, F11), and fair scheduling across tenants with a fairness benchmark (F12).
 
 ## Not verified
 
+- The PRD's soak is 60 minutes at 70% load; it ran for 7.5 minutes at 50% on this 8 GiB laptop, whose swapping sets the latency tail (docs/BENCHMARKS.md, Soak). A long soak on a machine that does not swap is still to do.
 - Scale-out is not measurable on one laptop: 2 engines give 1.12×, 4 give less (docs/BENCHMARKS.md, Scale-out); group commit batches per engine, so spreading workers thinly costs Postgres work per step.
 - Both PRD performance targets are met on the laptop setup (docs/BENCHMARKS.md): 9,907 steps/s, and enqueue-to-start p50 5.1 ms and p99 10.2 ms at 50% load. Not yet measured on server hardware (D23).
 - The baseline is from a laptop with everything on one machine and Postgres in Docker Desktop; repeats of one point vary widely (p99 523 ms to 3 s at the overloaded point).

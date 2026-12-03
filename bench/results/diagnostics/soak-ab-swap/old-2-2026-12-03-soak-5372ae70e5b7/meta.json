@@ -1,0 +1,40 @@
+{
+  "scenario": "soak",
+  "date": "2026-12-03T15:40:38.697Z",
+  "commit": "5372ae70e5b7",
+  "dirty": false,
+  "hardware": {
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 8,
+    "os": "darwin 27.2.0 arm64",
+    "dockerCpus": null
+  },
+  "node": "v24.22.2",
+  "postgres": {
+    "checkpoint_timeout": "300",
+    "fsync": "on",
+    "max_connections": "500",
+    "max_wal_size": "1024",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "settings": {
+    "durationMs": 180000,
+    "warmupMs": 2000,
+    "stepsPerRun": 10,
+    "stepMs": 0,
+    "workers": 4,
+    "engines": 1,
+    "concurrency": 64,
+    "repeats": 3,
+    "dbPoolSize": 10,
+    "drainTimeoutMs": 30000,
+    "p99LimitMs": 100,
+    "ratePerSec": 495,
+    "sampleEveryMs": 30000
+  },
+  "notes": ""
+}
