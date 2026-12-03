@@ -365,7 +365,8 @@ export declare type Completion = Message<"spool.v1.Completion"> & {
 export declare const CompletionSchema: GenMessage<Completion>;
 
 /**
- * Renews the listed leases. Answered with a HeartbeatAck naming the ones that were lost.
+ * Renews the listed leases, which may be none: an empty heartbeat keeps an idle stream
+ * open. Answered with a HeartbeatAck naming the leases that were lost.
  *
  * @generated from message spool.v1.Heartbeat
  */
@@ -466,7 +467,8 @@ export declare type Ready = Message<"spool.v1.Ready"> & {
   leaseMs: number;
 
   /**
-   * Send a Heartbeat at least this often while holding leases.
+   * Send a Heartbeat at least this often, with or without leases: it renews them and keeps
+   * the stream alive, since the engine closes a connection that stays silent.
    *
    * @generated from field: int32 heartbeat_interval_ms = 2;
    */

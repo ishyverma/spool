@@ -25,6 +25,7 @@ export interface TestServerOptions {
   readonly sql?: Sql;
   readonly drainTimeoutMs?: number;
   readonly protocolDetectTimeoutMs?: number;
+  readonly idleTimeoutMs?: number;
   /** Defaults to a free port; a fixed one lets a test restart the engine at the same address. */
   readonly port?: number;
 }
@@ -50,6 +51,7 @@ export function startTestServer(
     ...(options.protocolDetectTimeoutMs === undefined
       ? {}
       : { protocolDetectTimeoutMs: options.protocolDetectTimeoutMs }),
+    ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
   });
 }
 

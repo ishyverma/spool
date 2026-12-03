@@ -18,14 +18,20 @@ export class TestEngine {
     readonly db: TestDatabase,
     readonly leaseMs: number,
     readonly drainTimeoutMs: number,
+    readonly idleTimeoutMs: number | undefined,
   ) {}
 
   /** `drainTimeoutMs`: how long a stop waits for requests in progress before cutting them. */
   static async start(
     db: TestDatabase,
-    options: { leaseMs?: number; drainTimeoutMs?: number } = {},
+    options: { leaseMs?: number; drainTimeoutMs?: number; idleTimeoutMs?: number } = {},
   ): Promise<TestEngine> {
-    const engine = new TestEngine(db, options.leaseMs ?? 30_000, options.drainTimeoutMs ?? 5000);
+    const engine = new TestEngine(
+      db,
+      options.leaseMs ?? 30_000,
+      options.drainTimeoutMs ?? 5000,
+      options.idleTimeoutMs,
+    );
     await engine.restart();
     return engine;
   }
@@ -52,6 +58,7 @@ export class TestEngine {
       stopping: this.#stopping.signal,
       port: this.#port,
       drainTimeoutMs: this.drainTimeoutMs,
+      ...(this.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: this.idleTimeoutMs }),
     });
     this.#port = Number(new URL(this.#server.url).port);
   }

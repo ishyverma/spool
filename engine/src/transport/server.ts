@@ -17,7 +17,7 @@ import type { RetryPolicy } from "../domain/retry.js";
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
 const DEFAULT_PROTOCOL_DETECT_TIMEOUT_MS = 10_000;
 /** A connection with no traffic for this long is closed (slow or abandoned clients). */
-const IDLE_TIMEOUT_MS = 60_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
 
 /** Bounds what one request can make the server buffer; leaves room above the payload cap. */
 const MAX_REQUEST_BYTES = MAX_PAYLOAD_BYTES * 4;
@@ -44,6 +44,8 @@ export interface ServerOptions {
   readonly drainTimeoutMs?: number;
   /** How long a new connection may stay silent before it is dropped. */
   readonly protocolDetectTimeoutMs?: number;
+  /** How long an open connection may go without traffic before it is closed. Default 60 s. */
+  readonly idleTimeoutMs?: number;
 }
 
 export interface RunningServer {
@@ -63,6 +65,7 @@ export interface RunningServer {
  * same approach as Go's h2c handler.
  */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
+  const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
   const handler = connectNodeAdapter({
     routes: (router) => {
       registerRunService(router, {
@@ -78,6 +81,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         pollIntervalMs: options.pollIntervalMs,
         retry: options.retry,
         stopping: options.stopping,
+        idleTimeoutMs,
       });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.
@@ -89,10 +93,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
   // Neither listens: the front server hands each connection to one of them.
   const http1 = http.createServer(handler);
-  http1.setTimeout(IDLE_TIMEOUT_MS);
+  http1.setTimeout(idleTimeoutMs);
   const drainHttp1 = trackHttp1Requests(http1);
   const http2Server = http2.createServer(handler);
-  http2Server.setTimeout(IDLE_TIMEOUT_MS);
+  http2Server.setTimeout(idleTimeoutMs);
 
   // Sockets, not HTTP/2 sessions: on Node 24, destroying a session after close() does
   // not release its connection, while destroying the socket does.
