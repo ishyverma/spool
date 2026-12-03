@@ -1,10 +1,11 @@
 SPOOL_PG_PORT ?= 5432
 DATABASE_URL ?= postgres://spool:spool@127.0.0.1:$(SPOOL_PG_PORT)/spool
 export SPOOL_PG_PORT DATABASE_URL
+SCENARIO ?= throughput
 
 COMPOSE = docker compose -f deploy/compose.yaml
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench
 
 install:
 	pnpm install --frozen-lockfile
@@ -69,3 +70,10 @@ demo:
 agent:
 	pnpm -r run build
 	SPOOL_URL=$${SPOOL_URL:-http://127.0.0.1:7070} pnpm --filter @spool/example-agent start
+
+# Benchmarks (bench/README.md): SCENARIO=throughput or latency, against DATABASE_URL's
+# server, where the harness creates and drops one database per point. Postgres CPU is
+# sampled from the BENCH_PG_CONTAINER Docker container (default: `make up`'s).
+bench:
+	pnpm -r run build
+	BENCH_PG_CONTAINER=$${BENCH_PG_CONTAINER:-spool-postgres-1} pnpm --filter @spool/bench bench $(SCENARIO)

@@ -1,0 +1,163 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, inject, it } from "vitest";
+import { runPoint, type PointResult } from "../src/point.js";
+import {
+  limitingFactor,
+  niceScale,
+  renderChart,
+  toCsv,
+  writeResults,
+  type RunMeta,
+} from "../src/report.js";
+import { overloadReason, throughput, withinLatency } from "../src/scenarios.js";
+import { percentiles } from "../src/stats.js";
+
+/** A synthetic point for the pure parts: the report, the chart and the capacity rule. */
+function point(overrides: Partial<PointResult> = {}): PointResult {
+  return {
+    runs: 100,
+    succeeded: 100,
+    dispatchLagMs: percentiles([2, 3, 4, 20]),
+    stepGapMs: percentiles([1, 1, 2]),
+    stepsPerSec: 1000,
+    drainMs: 30,
+    ratePerSec: 100,
+    offeredStepsPerSec: 1000,
+    load: { due: 100, accepted: 100, shed: 0, failed: 0, dropped: 0 },
+    unfinished: 0,
+    cpu: { engine: 40, workers: 30, postgres: 60 },
+    engineErrors: 0,
+    ...overrides,
+  };
+}
+
+describe("the capacity rule", () => {
+  it("sustains a point that keeps up, whatever its latency", () => {
+    expect(overloadReason(point({ dispatchLagMs: percentiles([5, 400]) }), 10_000)).toBeNull();
+    expect(withinLatency(point({ dispatchLagMs: percentiles([5, 400]) }), 100)).toBe(false);
+    expect(withinLatency(point(), 100)).toBe(true);
+  });
+
+  it.each([
+    ["a backlog left after the drain", { unfinished: 3 }, /unfinished/],
+    [
+      "shed triggers",
+      { load: { due: 100, accepted: 90, shed: 10, failed: 0, dropped: 0 } },
+      /shed 10/,
+    ],
+    ["a backlog slow to clear", { drainMs: 4000 }, /backlog took 4000 ms/],
+    ["an unmeasured drain", { drainMs: Number.NaN }, /backlog took/],
+  ] as const)("calls %s over capacity", (_case, overrides, reason) => {
+    expect(overloadReason(point(overrides), 10_000)).toMatch(reason);
+  });
+});
+
+describe("the report", () => {
+  it("names the engine as the limit when its single thread is saturated, and latency when nothing is", () => {
+    expect(limitingFactor(point({ cpu: { engine: 97, workers: 50, postgres: 120 } }), 8)).toMatch(
+      /^the engine process/,
+    );
+    expect(limitingFactor(point({ cpu: { engine: 30, workers: 20, postgres: 700 } }), 8)).toMatch(
+      /^Postgres CPU/,
+    );
+    expect(limitingFactor(point(), 8)).toMatch(/^no CPU saturated/);
+  });
+
+  it("chooses round axes that cover the data", () => {
+    expect(niceScale(870)).toEqual({ max: 1000, ticks: [0, 200, 400, 600, 800, 1000] });
+    expect(niceScale(0).max).toBeGreaterThan(0);
+  });
+
+  it("writes one CSV row per point, with missing values empty", () => {
+    const csv = toCsv([point(), point({ cpu: { engine: 1, workers: 1, postgres: null } })])
+      .trim()
+      .split("\n");
+    expect(csv).toHaveLength(3);
+    expect(csv[0]).toMatch(/^runs_per_sec,offered_steps_per_sec,achieved_steps_per_sec,/);
+    expect(csv[2]?.split(",")[19]).toBe("");
+  });
+
+  it("draws both panels on one x axis, with the limit, a legend and a dark scheme", () => {
+    const svg = renderChart(
+      [point(), point({ ratePerSec: 200, offeredStepsPerSec: 2000, stepsPerSec: 1900 })],
+      100,
+      "t",
+    );
+    expect(svg).toContain("Achieved throughput (steps/s)");
+    expect(svg).toContain("Enqueue-to-start latency (ms)");
+    expect(svg).toContain("p99 limit 100 ms");
+    expect(svg).toContain("prefers-color-scheme: dark");
+    expect(svg.match(/<polyline/g)).toHaveLength(3);
+  });
+});
+
+describe("the harness against a real engine", () => {
+  it("runs a point end to end and every triggered run finishes", async () => {
+    const result = await runPoint({
+      adminUrl: inject("adminDatabaseUrl"),
+      ratePerSec: 20,
+      durationMs: 3000,
+      warmupMs: 1000,
+      stepsPerRun: 5,
+      stepMs: 0,
+      workers: 2,
+      concurrency: 16,
+      drainTimeoutMs: 20_000,
+      engineEnv: {},
+      pgContainer: null,
+    });
+
+    expect(result.load).toMatchObject({ due: 60, accepted: 60, shed: 0, failed: 0, dropped: 0 });
+    expect(result).toMatchObject({ runs: 60, succeeded: 60, unfinished: 0, engineErrors: 0 });
+    expect(result.dispatchLagMs.count).toBeGreaterThan(0);
+    expect(result.dispatchLagMs.p99).toBeGreaterThanOrEqual(result.dispatchLagMs.p50);
+    expect(result.stepGapMs.count).toBe(result.dispatchLagMs.count * 4);
+    expect(result.stepsPerSec).toBeGreaterThan(0);
+    expect(result.cpu.engine).toBeGreaterThan(0);
+  });
+
+  it("ramps a throughput scenario and writes its results", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "spool-bench-"));
+    try {
+      const result = await throughput([5, 10], 10_000, {
+        repeats: 1,
+        log: () => undefined,
+        point: {
+          adminUrl: inject("adminDatabaseUrl"),
+          durationMs: 2000,
+          warmupMs: 500,
+          stepsPerRun: 3,
+          stepMs: 0,
+          workers: 1,
+          concurrency: 8,
+          drainTimeoutMs: 20_000,
+          engineEnv: {},
+          pgContainer: null,
+        },
+      });
+      expect(result.points).toHaveLength(2);
+      expect(result.stoppedBecause).toBeNull();
+      expect(result.maxSustained?.ratePerSec).toBe(10);
+
+      const meta: RunMeta = {
+        scenario: "throughput",
+        date: "2026-12-03T00:00:00.000Z",
+        commit: "abc123",
+        dirty: false,
+        hardware: { cpu: "test", cores: 1, memoryGiB: 1, os: "test", dockerCpus: null },
+        node: process.version,
+        postgres: { server_version: "18" },
+        settings: { repeats: 1 },
+        notes: "",
+      };
+      const { directory: out } = await writeResults(directory, meta, result.points, 100, "test");
+      expect((await readFile(join(out, "points.csv"), "utf8")).trim().split("\n")).toHaveLength(3);
+      expect(await readFile(join(out, "chart.svg"), "utf8")).toMatch(/^<svg/);
+      expect(await readFile(join(out, "summary.md"), "utf8")).toContain("## What limits it");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});

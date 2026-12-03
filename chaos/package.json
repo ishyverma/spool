@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
+  "exports": {
+    "./harness/*": {
+      "types": "./src/harness/*.ts",
+      "default": "./dist/harness/*.js"
+    }
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
