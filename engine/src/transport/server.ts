@@ -53,6 +53,8 @@ export interface ServerOptions {
   readonly maxWorkerStreams: number;
   /** Prices ctx.llm steps. */
   readonly llmPrices: LlmPrices;
+  /** Step reports per transaction, and transactions in progress at once. */
+  readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
 }
 
 export interface RunningServer {
@@ -91,6 +93,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         idleTimeoutMs,
         maxWorkerStreams: options.maxWorkerStreams,
         llmPrices: options.llmPrices,
+        groupCommit: options.groupCommit,
       });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.

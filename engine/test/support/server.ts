@@ -30,6 +30,7 @@ export interface TestServerOptions {
   readonly maxConnections?: number;
   readonly maxWorkerStreams?: number;
   readonly llmPrices?: LlmPrices;
+  readonly groupCommit?: { readonly maxBatch: number; readonly maxFlushes: number };
   /** Defaults to a free port; a fixed one lets a test restart the engine at the same address. */
   readonly port?: number;
 }
@@ -54,6 +55,7 @@ export function startTestServer(
     maxConnections: options.maxConnections ?? 10_000,
     maxWorkerStreams: options.maxWorkerStreams ?? 1000,
     llmPrices: options.llmPrices ?? new Map(),
+    groupCommit: options.groupCommit ?? { maxBatch: 100, maxFlushes: 4 },
     ...(options.drainTimeoutMs === undefined ? {} : { drainTimeoutMs: options.drainTimeoutMs }),
     ...(options.protocolDetectTimeoutMs === undefined
       ? {}

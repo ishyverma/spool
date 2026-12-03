@@ -63,6 +63,7 @@ describe("database connection loss seen by API clients", () => {
         maxConnections: 10_000,
         maxWorkerStreams: 1000,
         llmPrices: new Map(),
+        groupCommit: { maxBatch: 100, maxFlushes: 4 },
       });
       const client = runClient(server.url);
       await Promise.all(

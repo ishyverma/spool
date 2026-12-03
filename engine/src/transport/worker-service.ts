@@ -17,7 +17,13 @@ import {
 } from "../domain/errors.js";
 import type { EngineMetrics } from "../observability/metrics.js";
 import type { TaskAssignment } from "../services/claim-tasks.js";
-import { WorkerSession, type LeaseRef } from "../services/worker-session.js";
+import { GroupCommit } from "../services/group-commit.js";
+import { reportSteps, type ReportStepCommand } from "../services/report-step.js";
+import {
+  WorkerSession,
+  type LeaseRef,
+  type WorkerSessionDeps,
+} from "../services/worker-session.js";
 import { MAX_CLAIM_BATCH } from "../store/tasks.js";
 import { Channel } from "./channel.js";
 import { toConnectError, toFailure } from "./errors.js";
@@ -127,6 +133,8 @@ export interface WorkerServiceDeps {
   readonly maxWorkerStreams: number;
   /** Prices ctx.llm steps. */
   readonly llmPrices: LlmPrices;
+  /** Step reports per transaction, and transactions in progress at once (D94). */
+  readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
 }
 
 function taskMessage(task: TaskAssignment): Response {
@@ -154,7 +162,16 @@ function leaseMessage(lease: LeaseRef) {
   return { taskId: BigInt(lease.taskId), attempt: lease.attempt };
 }
 
-export function registerWorkerService(router: ConnectRouter, deps: WorkerServiceDeps): void {
+/** What each stream needs: the service's settings and the engine's shared step batcher. */
+type SessionServiceDeps = WorkerServiceDeps & Pick<WorkerSessionDeps, "stepReports">;
+
+export function registerWorkerService(router: ConnectRouter, serviceDeps: WorkerServiceDeps): void {
+  // One per engine, shared by every stream, so reports from all workers share transactions.
+  const stepReports = new GroupCommit(
+    (commands: readonly ReportStepCommand[]) => reportSteps(serviceDeps, commands),
+    { ...serviceDeps.groupCommit, key: (command) => command.taskId },
+  );
+  const deps: SessionServiceDeps = { ...serviceDeps, stepReports };
   // Bounds the database polling and memory one engine takes on for workers, whoever holds
   // the API key. Counted per engine process, which is the unit that runs out.
   let openStreams = 0;
@@ -193,7 +210,7 @@ export function registerWorkerService(router: ConnectRouter, deps: WorkerService
  * the connection is up.
  */
 async function* serve(
-  deps: WorkerServiceDeps,
+  deps: SessionServiceDeps,
   requests: AsyncIterable<ConnectRequest>,
   context: HandlerContext,
 ): AsyncGenerator<Response> {
@@ -292,7 +309,7 @@ function closeReason(client: AbortSignal, stopping: AbortSignal): string {
   return "worker finished";
 }
 
-function openSession(deps: WorkerServiceDeps, hello: Hello): WorkerSession {
+function openSession(deps: SessionServiceDeps, hello: Hello): WorkerSession {
   const parsed = parseOrThrow(helloSchema, {
     workerId: hello.workerId,
     workflows: hello.workflows,

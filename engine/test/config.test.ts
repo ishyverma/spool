@@ -33,6 +33,7 @@ describe("loadConfig", () => {
       maxConnections: 10_000,
       maxWorkerStreams: 1000,
       llmPrices: new Map(),
+      groupCommit: { maxBatch: 100, maxFlushes: 4 },
       logLevel: "info",
     });
   });
@@ -55,6 +56,8 @@ describe("loadConfig", () => {
       SPOOL_MAX_CONNECTIONS: "50",
       SPOOL_MAX_WORKER_STREAMS: "20",
       SPOOL_LLM_PRICES: '{"claude-sonnet-5-5":{"input":3,"output":15}}',
+      SPOOL_GROUP_COMMIT_MAX_BATCH: "50",
+      SPOOL_GROUP_COMMIT_FLUSHES: "2",
       SPOOL_LOG_LEVEL: "debug",
     });
 
@@ -73,6 +76,7 @@ describe("loadConfig", () => {
       maxConnections: 50,
       maxWorkerStreams: 20,
       llmPrices: new Map([["claude-sonnet-5-5", { input: 3, output: 15 }]]),
+      groupCommit: { maxBatch: 50, maxFlushes: 2 },
       logLevel: "debug",
     });
   });
@@ -114,6 +118,8 @@ describe("loadConfig", () => {
     ["SPOOL_MAX_CONNECTIONS", { SPOOL_MAX_CONNECTIONS: "0" }],
     ["SPOOL_MAX_WORKER_STREAMS", { SPOOL_MAX_WORKER_STREAMS: "0" }],
     ["SPOOL_MAX_WORKER_STREAMS", { SPOOL_MAX_WORKER_STREAMS: "100001" }],
+    ["SPOOL_GROUP_COMMIT_MAX_BATCH", { SPOOL_GROUP_COMMIT_MAX_BATCH: "0" }],
+    ["SPOOL_GROUP_COMMIT_FLUSHES", { SPOOL_GROUP_COMMIT_FLUSHES: "0" }],
     ["SPOOL_LLM_PRICES", { SPOOL_LLM_PRICES: "not json" }],
     ["SPOOL_LLM_PRICES", { SPOOL_LLM_PRICES: "[]" }],
     ["SPOOL_LLM_PRICES", { SPOOL_LLM_PRICES: '{"m":{"input":-1,"output":1}}' }],

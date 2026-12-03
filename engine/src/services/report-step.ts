@@ -4,10 +4,11 @@ import { classifyStepReport, MAX_STEPS_PER_RUN } from "../domain/journal.js";
 import type { JsonValue } from "../domain/json.js";
 import { llmCostUsd, type LlmPrices, type LlmUsage } from "../domain/llm.js";
 import type { EngineMetrics } from "../observability/metrics.js";
-import { markRunRunning } from "../store/runs.js";
-import { insertStep, journalPosition, type LlmRecord } from "../store/steps.js";
-import { extendLease, lockLeasedTask, recordProgress } from "../store/tasks.js";
+import { markRunsRunning } from "../store/runs.js";
+import { insertSteps, journalPositions, type LlmRecord, type NewStep } from "../store/steps.js";
+import { lockLeasedTasks, renewAfterReports } from "../store/tasks.js";
 import { withTransaction } from "../store/transaction.js";
+import type { ItemOutcome } from "./group-commit.js";
 
 export interface ReportStepCommand {
   readonly taskId: string;
@@ -31,51 +32,82 @@ export interface ReportStepDeps {
   readonly llmPrices: LlmPrices;
 }
 
-/**
- * Records one finished step. Fencing, the journal append, the run's move to running and
- * the lease extension commit together (invariant 3), so a step is never recorded for a
- * worker that lost its lease, and never lost after it was acknowledged.
- *
- * Idempotent: a repeat of a recorded step under the same name changes nothing and is
- * acknowledged with `recorded: false`, so a worker can retry after a lost reply.
- */
-export async function reportStep(
-  deps: ReportStepDeps,
-  command: ReportStepCommand,
-): Promise<{ readonly recorded: boolean }> {
-  const llm: LlmRecord | undefined =
-    command.llm === undefined
-      ? undefined
-      : { ...command.llm, costUsd: llmCostUsd(deps.llmPrices, command.llm) };
-  let result: { readonly recorded: boolean };
-  try {
-    result = await withTransaction(deps.sql, async (tx) => {
-      const locked = await lockLeasedTask(tx, {
-        taskId: command.taskId,
-        owner: command.workerId,
-        attempt: command.attempt,
-      });
-      if (locked === undefined) throw new LeaseLostError();
-      const { runId } = locked;
+/** One report's result inside a batch: recorded, a repeat, or a reason it was refused. */
+export type ReportOutcome = ItemOutcome<{ readonly recorded: boolean }>;
 
-      const position = await journalPosition(tx, runId, command.seq);
+/**
+ * Records a batch of finished steps in one transaction (group commit; D94). Every report is
+ * judged on its own, exactly as a lone report would be: fenced on its lease, then classified
+ * against its run's journal. One report's refusal (a lost lease, a renamed step, a gap)
+ * never fails the others; a failure of the transaction itself fails them all, and the
+ * worker resends. Fencing, the journal appends, the runs' moves to running and the lease
+ * renewals commit together (invariant 3), with about five statements for the whole batch.
+ *
+ * Each report in the batch must be for a different task: two reports of one run would race
+ * on its journal position. The batcher guarantees it.
+ */
+export async function reportSteps(
+  deps: ReportStepDeps,
+  commands: readonly ReportStepCommand[],
+): Promise<ReportOutcome[]> {
+  if (new Set(commands.map((c) => c.taskId)).size !== commands.length) {
+    throw new Error("a batch of step reports must have at most one report per task");
+  }
+  const llms: (LlmRecord | undefined)[] = commands.map((c) =>
+    c.llm === undefined ? undefined : { ...c.llm, costUsd: llmCostUsd(deps.llmPrices, c.llm) },
+  );
+  const outcomes = await withTransaction(deps.sql, async (tx): Promise<ReportOutcome[]> => {
+    const locked = await lockLeasedTasks(
+      tx,
+      commands.map((c) => ({ taskId: c.taskId, owner: c.workerId, attempt: c.attempt })),
+    );
+    const held = commands.flatMap((command, index) => {
+      const lease = locked.get(command.taskId);
+      return lease === undefined ? [] : [{ index, command, runId: lease.runId }];
+    });
+    const positions = await journalPositions(
+      tx,
+      held.map((h) => ({ runId: h.runId, seq: h.command.seq })),
+    );
+
+    const results: ReportOutcome[] = commands.map(() => ({
+      ok: false,
+      error: new LeaseLostError(),
+    }));
+    const steps: NewStep[] = [];
+    const progressed: string[] = [];
+    const unchanged: string[] = [];
+    for (const [n, { index, command, runId }] of held.entries()) {
+      const position = positions[n];
+      if (position === undefined) throw new Error("journal positions came back short");
       const outcome = classifyStepReport(position, command);
       switch (outcome.kind) {
         case "mismatch":
-          throw new StepMismatchError(command.seq);
+          results[index] = { ok: false, error: new StepMismatchError(command.seq) };
+          break;
         case "gap":
-          throw new InvalidArgumentError(
-            `seq ${String(command.seq)} skips ahead: expected step ${String(outcome.expected)}`,
-          );
+          results[index] = {
+            ok: false,
+            error: new InvalidArgumentError(
+              `seq ${String(command.seq)} skips ahead: expected step ${String(outcome.expected)}`,
+            ),
+          };
+          break;
         case "too_many_steps":
-          throw new InvalidArgumentError(
-            `a run may record at most ${String(MAX_STEPS_PER_RUN)} steps`,
-          );
+          results[index] = {
+            ok: false,
+            error: new InvalidArgumentError(
+              `a run may record at most ${String(MAX_STEPS_PER_RUN)} steps`,
+            ),
+          };
+          break;
         case "duplicate":
-          await extendLease(tx, command.taskId, deps.leaseMs);
-          return { recorded: false };
-        case "record":
-          await insertStep(tx, {
+          unchanged.push(command.taskId);
+          results[index] = { ok: true, value: { recorded: false } };
+          break;
+        case "record": {
+          const llm = llms[index];
+          steps.push({
             runId,
             seq: command.seq,
             name: command.name,
@@ -83,19 +115,41 @@ export async function reportStep(
             durationMs: command.durationMs,
             ...(llm === undefined ? { kind: "run" } : { kind: "llm", llm }),
           });
-          await markRunRunning(tx, runId);
-          await recordProgress(tx, command.taskId, deps.leaseMs);
-          return { recorded: true };
+          progressed.push(command.taskId);
+          results[index] = { ok: true, value: { recorded: true } };
+          break;
+        }
       }
-    });
-  } catch (error) {
-    if (error instanceof LeaseLostError) deps.metrics.fencedCompletions.inc();
-    throw error;
+    }
+    await insertSteps(tx, steps);
+    await markRunsRunning(
+      tx,
+      steps.map((step) => step.runId),
+    );
+    await renewAfterReports(tx, progressed, unchanged, deps.leaseMs);
+    return results;
+  });
+
+  // After the commit, and only for reports that recorded a step: a resent report or a
+  // rolled-back batch counts nothing, so the totals match the steps table.
+  for (const [index, outcome] of outcomes.entries()) {
+    if (!outcome.ok && outcome.error instanceof LeaseLostError)
+      deps.metrics.fencedCompletions.inc();
+    const llm = llms[index];
+    if (outcome.ok && outcome.value.recorded && llm !== undefined) countLlmUsage(deps.metrics, llm);
   }
-  // After the commit, and only for the copy that recorded the step: a resent report or a
-  // rolled-back one counts nothing, so the totals match the steps table.
-  if (result.recorded && llm !== undefined) countLlmUsage(deps.metrics, llm);
-  return result;
+  return outcomes;
+}
+
+/** Records one finished step: a batch of one. */
+export async function reportStep(
+  deps: ReportStepDeps,
+  command: ReportStepCommand,
+): Promise<{ readonly recorded: boolean }> {
+  const [outcome] = await reportSteps(deps, [command]);
+  if (outcome === undefined) throw new Error("a batch of one returned no outcome");
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
 }
 
 function countLlmUsage(metrics: EngineMetrics, llm: LlmRecord): void {
