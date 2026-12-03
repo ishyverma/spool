@@ -278,13 +278,6 @@ export async function deleteTask(tx: Queryable, taskId: string): Promise<void> {
   await tx`DELETE FROM tasks WHERE id = ${taskId}::bigint`;
 }
 
-/** Restarts a held lease's clock from the database's now(); callers have fenced the lease. */
-export async function extendLease(tx: Queryable, taskId: string, leaseMs: number): Promise<void> {
-  await tx`
-    UPDATE tasks SET lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000})
-    WHERE id = ${taskId}::bigint`;
-}
-
 /**
  * Renews every listed lease that `owner` still holds, in one statement, and returns the
  * ids it renewed. An expired lease is not revived: the reaper or another worker may
@@ -310,4 +303,53 @@ export async function renewLeases(
       AND t.lease_expires_at > now()
     RETURNING t.id::text AS id`;
   return rows.map((row) => row.id);
+}
+
+export interface LockedLease extends LockedTask {
+  readonly taskId: string;
+}
+
+/**
+ * The batch form of lockLeasedTask: locks every task in `leases` that its owner still
+ * holds for its attempt, in id order (so two batches never wait on each other in a cycle),
+ * and returns them by task id. A lease missing from the result was lost. One statement for
+ * the whole batch.
+ *
+ * Plan: Nested Loop over the unnested leases with a primary-key lookup each, then LockRows.
+ */
+export async function lockLeasedTasks(
+  tx: Queryable,
+  leases: readonly LeaseToken[],
+): Promise<Map<string, LockedLease>> {
+  if (leases.length === 0) return new Map();
+  const rows = await tx<LockedLease[]>`
+    SELECT t.id::text AS "taskId", t.run_id AS "runId", t.tenant_id AS "tenantId", t.queue,
+           t.workflow, t.step_failures AS "stepFailures"
+    FROM tasks t
+    JOIN unnest(${leases.map((l) => l.taskId)}::bigint[], ${leases.map((l) => l.owner)}::text[],
+                ${leases.map((l) => l.attempt)}::int[]) AS held(id, owner, attempt)
+      ON t.id = held.id AND t.lease_owner = held.owner AND t.attempt = held.attempt
+    WHERE t.lease_expires_at > now()
+    ORDER BY t.id
+    FOR UPDATE OF t`;
+  return new Map(rows.map((row) => [row.taskId, row]));
+}
+
+/**
+ * After a batch of step reports: renews each listed lease, and for the
+ * tasks that recorded a step also starts their retry counts over. Callers hold the locks.
+ */
+export async function renewAfterReports(
+  tx: Queryable,
+  progressed: readonly string[],
+  unchanged: readonly string[],
+  leaseMs: number,
+): Promise<void> {
+  if (progressed.length === 0 && unchanged.length === 0) return;
+  await tx`
+    UPDATE tasks
+    SET lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000}),
+        step_failures = CASE WHEN id = ANY(${[...progressed]}::bigint[]) THEN 0 ELSE step_failures END,
+        lease_expiries = CASE WHEN id = ANY(${[...progressed]}::bigint[]) THEN 0 ELSE lease_expiries END
+    WHERE id = ANY(${[...progressed, ...unchanged]}::bigint[])`;
 }

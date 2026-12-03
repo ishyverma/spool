@@ -91,3 +91,12 @@ export async function markRunParked(
     WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome(status)}::text[])`;
   return rows.count === 1;
 }
+
+/** The batch form of markRunRunning: one statement for the runs that recorded a step. */
+export async function markRunsRunning(tx: Queryable, runIds: readonly string[]): Promise<void> {
+  if (runIds.length === 0) return;
+  await tx`
+    UPDATE runs SET status = 'running', updated_at = now()
+    WHERE id = ANY(${[...runIds]}::uuid[])
+      AND status = ANY(${statusesThatCanBecome("running")}::text[])`;
+}

@@ -60,6 +60,10 @@ const environment = z.object({
   SPOOL_MAX_CONNECTIONS: integer(1, 1_000_000, 10_000),
   /** Worker streams one engine serves at once; each may poll the database. */
   SPOOL_MAX_WORKER_STREAMS: integer(1, 100_000, 1000),
+  /** Step reports recorded per transaction at most (group commit). */
+  SPOOL_GROUP_COMMIT_MAX_BATCH: integer(1, 1000, 100),
+  /** Step-report transactions in progress at once; each holds a pooled connection. */
+  SPOOL_GROUP_COMMIT_FLUSHES: integer(1, 1000, 4),
   /** Prices for ctx.llm steps by model; a model without one is recorded with no cost. */
   SPOOL_LLM_PRICES: llmPrices,
   SPOOL_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).prefault("info"),
@@ -82,6 +86,7 @@ export interface Config {
   readonly maxConnections: number;
   readonly maxWorkerStreams: number;
   readonly llmPrices: LlmPrices;
+  readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
   readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
 }
 
@@ -132,6 +137,10 @@ export function loadConfig(env: Environment): Config {
     maxConnections: values.SPOOL_MAX_CONNECTIONS,
     maxWorkerStreams: values.SPOOL_MAX_WORKER_STREAMS,
     llmPrices: new Map(Object.entries(values.SPOOL_LLM_PRICES)),
+    groupCommit: {
+      maxBatch: values.SPOOL_GROUP_COMMIT_MAX_BATCH,
+      maxFlushes: values.SPOOL_GROUP_COMMIT_FLUSHES,
+    },
     logLevel: values.SPOOL_LOG_LEVEL,
   };
 }

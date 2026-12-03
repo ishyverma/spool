@@ -9,7 +9,7 @@ import { MAX_CLAIM_BATCH, renewLeases } from "../store/tasks.js";
 import { claimTasksForWorker, type TaskAssignment } from "./claim-tasks.js";
 import { completeTask } from "./complete-task.js";
 import { failStep, type FailStepOutcome } from "./fail-step.js";
-import { reportStep } from "./report-step.js";
+import type { ReportStepCommand } from "./report-step.js";
 import { sleepRun } from "./sleep-run.js";
 import { waitForEvent, type WaitOutcome } from "./wait-for-event.js";
 import type { LlmPrices, LlmUsage } from "../domain/llm.js";
@@ -36,6 +36,10 @@ export interface WorkerSessionDeps {
   readonly retry: RetryPolicy;
   /** Prices ctx.llm steps. */
   readonly llmPrices: LlmPrices;
+  /** Records step reports, grouped with other streams' reports into shared transactions. */
+  readonly stepReports: {
+    submit(command: ReportStepCommand): Promise<{ readonly recorded: boolean }>;
+  };
 }
 
 export interface LeaseRef {
@@ -154,7 +158,7 @@ export class WorkerSession {
   }
 
   reportStep(report: StepReport): Promise<{ readonly recorded: boolean }> {
-    return reportStep(this.deps, { ...report, workerId: this.identity.workerId });
+    return this.deps.stepReports.submit({ ...report, workerId: this.identity.workerId });
   }
 
   failStep(failure: StepFailureReport): Promise<FailStepOutcome> {

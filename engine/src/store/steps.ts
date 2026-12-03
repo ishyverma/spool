@@ -113,3 +113,42 @@ export async function loadJournals(
   for (const { runId, ...entry } of rows) journals.get(runId)?.push(entry);
   return journals;
 }
+
+/**
+ * The batch form of journalPosition: for each (run, seq), where the run's journal stands.
+ * One statement; positions come back in the order asked.
+ *
+ * Plan: per pair, an Index Only Scan Backward on steps_pkey for the max and a point lookup.
+ */
+export async function journalPositions(
+  tx: Queryable,
+  asked: readonly { readonly runId: string; readonly seq: number }[],
+): Promise<JournalPosition[]> {
+  if (asked.length === 0) return [];
+  const rows = await tx<{ next: number; nameAtSeq: string | null }[]>`
+    SELECT (SELECT coalesce(max(s.seq) + 1, 0) FROM steps s WHERE s.run_id = q.run_id)::int AS next,
+           (SELECT s.name FROM steps s WHERE s.run_id = q.run_id AND s.seq = q.seq) AS "nameAtSeq"
+    FROM unnest(${asked.map((a) => a.runId)}::uuid[], ${asked.map((a) => a.seq)}::int[])
+         WITH ORDINALITY AS q(run_id, seq, ord)
+    ORDER BY q.ord`;
+  return rows.map((row) => ({ next: row.next, nameAtSeq: row.nameAtSeq ?? undefined }));
+}
+
+/** The batch form of insertStep for succeeded `run` and `llm` steps: one statement. */
+export async function insertSteps(tx: Queryable, steps: readonly NewStep[]): Promise<void> {
+  if (steps.length === 0) return;
+  await tx`
+    INSERT INTO steps (run_id, seq, name, kind, status, output, attempts, model, tokens_in,
+                       tokens_out, cost_usd, started_at, finished_at)
+    SELECT run_id, seq, name, kind, 'succeeded', output::jsonb, 1, model, tokens_in, tokens_out,
+           cost_usd, now() - make_interval(secs => duration_ms / 1000.0), now()
+    FROM unnest(${steps.map((s) => s.runId)}::uuid[], ${steps.map((s) => s.seq)}::int[],
+                ${steps.map((s) => s.name)}::text[], ${steps.map((s) => s.kind)}::text[],
+                ${steps.map((s) => jsonb(s.output))}::text[],
+                ${steps.map((s) => s.llm?.model ?? null)}::text[],
+                ${steps.map((s) => s.llm?.inputTokens ?? null)}::int[],
+                ${steps.map((s) => s.llm?.outputTokens ?? null)}::int[],
+                ${steps.map((s) => s.llm?.costUsd ?? null)}::numeric[],
+                ${steps.map((s) => s.durationMs)}::int[])
+         AS s(run_id, seq, name, kind, output, model, tokens_in, tokens_out, cost_usd, duration_ms)`;
+}
