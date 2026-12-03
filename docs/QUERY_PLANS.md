@@ -4,16 +4,20 @@ Plans from `EXPLAIN (ANALYZE, BUFFERS)` for hot queries. Timings come from one r
 
 Setup: PostgreSQL 18.7 (Docker, default settings), Apple M3, 20,000 tasks over 4 queues and 3 workflows, 20% leased, half of those expired, `VACUUM ANALYZE` before each plan. Each query ran inside `BEGIN ... ROLLBACK`.
 
-## Claim (`claimTasks`, batch of 100)
+## Claim (`claimTasks`), taking turns across tenants (D101)
 
-| Shape                                                                     | Plan for the outer UPDATE               | Execution |
-| ------------------------------------------------------------------------- | --------------------------------------- | --------- |
-| PRD form: `WITH picked AS (...) UPDATE ... FROM picked`                   | Seq Scan on all 20,000 rows + Hash Join | 5.2 ms    |
-| Used: `UPDATE ... WHERE id = ANY(ARRAY(...))`, then sort the claimed rows | Index Scan on `tasks_pkey`              | 0.69 ms   |
+Setup: the engine's migrations, then two queues: `one` with 20,000 tasks of one tenant, and `mixed` with 100,000 tasks of a tenant queued an hour earlier plus one task each for 50 others; 20% of all tasks leased; `VACUUM ANALYZE`. Each claim ran inside `BEGIN ... ROLLBACK`; "Before" is the previous claim, which took the oldest tasks of the queue, on the same data.
 
-The inner select in both shapes is an Index Scan on `tasks_ready` with `Index Cond: (queue, run_after <= now())`, in index order with no sort. `lease_owner IS NULL` is implied by the partial index; `workflow` is a filter (76 rows removed for 100 claimed). The final sort of at most one batch restores priority order, which `RETURNING` does not keep.
+| Queue, claim size           | Buffers | Execution | Before: buffers, execution |
+| --------------------------- | ------: | --------: | -------------------------- |
+| `one`, 1                    |      45 |   0.46 ms | 38, 0.34 ms                |
+| `one`, 64                   |     929 |   1.19 ms | 1,068, 1.52 ms             |
+| `mixed`, 1, after `small-7` |      42 |   0.30 ms | not measured               |
+| `mixed`, 64 (51 tenants)    |     780 |   1.04 ms | 947, 1.34 ms               |
 
-Why it matters: the hash join reads the whole table on every claim, so its cost grows with the number of tasks rather than with the batch.
+Plan: the recursive CTE finds each next tenant with one Index Only Scan step on `tasks_fair` (`Index Cond: queue, tenant_id > previous`), about 3 buffers a tenant; `OFFSET 0` fences keep Postgres from inlining the probe, which otherwise ran it about five times per step (562 buffers instead of 158 for 51 tenants). Each tenant's tasks come from an Index Scan on `tasks_fair` with `run_after <= now()` in the index condition, under LockRows. The UPDATE finds the chosen rows on `tasks_pkey`; a small hash join puts the claimed rows back in turn order. No sequential scan in any shape.
+
+The earlier finding still holds: an `UPDATE ... FROM` a CTE of picked rows made the planner seq-scan the table (5.2 ms against 0.69 ms for a batch of 100 over 20,000 tasks), so the UPDATE takes its ids with `id = ANY(ARRAY(...))`.
 
 ## Lease reaper (`releaseExpiredLeases`, batch of 100)
 

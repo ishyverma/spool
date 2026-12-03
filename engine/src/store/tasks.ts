@@ -12,6 +12,11 @@ export interface ClaimRequest {
   /** At most the claimer's free slots, so nothing is claimed that cannot start. */
   readonly limit: number;
   readonly leaseMs: number;
+  /**
+   * The round-robin position: the tenant served last, so this claim starts with the next
+   * one. Omitted or empty, it starts with the first tenant.
+   */
+  readonly after?: string;
 }
 
 export interface ClaimedTask {
@@ -23,48 +28,120 @@ export interface ClaimedTask {
   readonly attempt: number;
 }
 
+export interface ClaimResult {
+  /** In turn order: every tenant's first task, then every tenant's second, and so on. */
+  readonly tasks: ClaimedTask[];
+  /** Where the next claim should start: the last tenant this one looked at. */
+  readonly lastTenant: string;
+  /**
+   * True when the claim looked at every tenant with queued work. An empty claim that saw
+   * every tenant means there is nothing to claim; one that did not may be retried at once.
+   */
+  readonly sawEveryTenant: boolean;
+}
+
 /**
- * Leases runnable tasks to `owner`. Expiry uses the database clock, so engine clock skew
- * cannot shorten or extend a lease.
+ * Leases runnable tasks to `owner`, taking turns across tenants (F12, D101), so one
+ * tenant's backlog of any depth cannot starve the others. Expiry uses the database clock,
+ * so engine clock skew cannot shorten or extend a lease.
  *
- * Plan: Index Scan on tasks_ready (queue, run_after <= now()) in index order, so no sort;
- * `workflow` is a filter. The outer UPDATE finds the picked rows by primary key: joining a
- * CTE instead made the planner seq-scan the whole table (docs/QUERY_PLANS.md). Concurrent
+ * The claim visits up to `limit` tenants that have queued tasks, in tenant order starting
+ * after `after` and wrapping around, then takes up to ⌈limit / tenants⌉ tasks from each,
+ * highest priority then oldest first, and returns them in turns. Its cost follows the
+ * claim's size, not the depth of any backlog or the number of tenants.
+ *
+ * Plan: a recursive skip scan finds each next tenant with one Index Only Scan step on
+ * tasks_fair (queue, tenant_id, ...), fenced with OFFSET 0 so each probe runs once; each
+ * tenant's tasks come from an Index Scan on tasks_fair with run_after as an index
+ * condition, then LockRows; the UPDATE finds the picked rows by primary key, because
+ * joining a CTE made the planner seq-scan the table (docs/QUERY_PLANS.md). Concurrent
  * claimers skip each other's locked rows instead of waiting.
  */
-export async function claimTasks(sql: Queryable, request: ClaimRequest): Promise<ClaimedTask[]> {
+export async function claimTasks(sql: Queryable, request: ClaimRequest): Promise<ClaimResult> {
   const { queue, workflows, owner, limit, leaseMs } = request;
-  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_CLAIM_BATCH) {
-    throw new RangeError(`limit must be an integer from 1 to ${String(MAX_CLAIM_BATCH)}`);
-  }
+  const after = request.after ?? "";
+  checkBatch(limit);
   if (!Number.isInteger(leaseMs) || leaseMs < 1) {
     throw new RangeError("leaseMs must be a positive integer");
   }
   if (workflows.length === 0) throw new RangeError("workflows must not be empty");
   if (owner.length === 0) throw new RangeError("owner must not be empty");
 
-  // RETURNING follows the primary-key scan, so restore claim order for dispatch.
-  return sql<ClaimedTask[]>`
-    WITH claimed AS (
+  // A probe that wraps past the end starts again at the first tenant, and the ring stops
+  // before it reaches a tenant it already visited (one after `after`). It looks one tenant
+  // further than it claims from, which tells whether it saw them all.
+  const [row] = await sql<{ tasks: ClaimedTask[]; lastTenant: string; visited: number }[]>`
+    WITH RECURSIVE ring(tenant_id, wrapped, n) AS (
+      SELECT ${after}::text, false, 0
+      UNION ALL
+      SELECT next.tenant_id, next.wrapped, r.n + 1
+      FROM ring r
+      CROSS JOIN LATERAL (
+        SELECT coalesce(probe.tenant_id, CASE WHEN NOT r.wrapped THEN (
+                 SELECT tenant_id FROM tasks
+                 WHERE queue = ${queue} AND lease_owner IS NULL
+                 ORDER BY tenant_id LIMIT 1) END) AS tenant_id,
+               r.wrapped OR probe.tenant_id IS NULL AS wrapped
+        FROM (
+          SELECT (SELECT tenant_id FROM tasks
+                  WHERE queue = ${queue} AND lease_owner IS NULL AND tenant_id > r.tenant_id
+                  ORDER BY tenant_id LIMIT 1) AS tenant_id
+          OFFSET 0
+        ) probe
+        OFFSET 0
+      ) next
+      WHERE r.n <= ${limit}
+        AND next.tenant_id IS NOT NULL
+        AND NOT (next.wrapped AND next.tenant_id > ${after}::text)
+    ),
+    picked AS (
+      SELECT p.id, r.n, p.turn
+      FROM ring r
+      CROSS JOIN LATERAL (
+        SELECT id, row_number() OVER () AS turn
+        FROM (
+          SELECT id FROM tasks
+          WHERE queue = ${queue}
+            AND tenant_id = r.tenant_id
+            AND lease_owner IS NULL
+            AND run_after <= now()
+            AND workflow = ANY(${[...workflows]}::text[])
+          ORDER BY priority DESC, run_after
+          LIMIT (SELECT ceil(${limit}::numeric / count(*))::int
+                 FROM ring WHERE n BETWEEN 1 AND ${limit})
+          FOR UPDATE SKIP LOCKED
+        ) mine
+      ) p
+      WHERE r.n BETWEEN 1 AND ${limit}
+    ),
+    chosen AS (
+      SELECT id, n, turn FROM picked ORDER BY turn, n LIMIT ${limit}
+    ),
+    claimed AS (
       UPDATE tasks t
       SET lease_owner = ${owner},
           lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000}),
           attempt = t.attempt + 1
-      WHERE t.id = ANY(ARRAY(
-        SELECT id FROM tasks
-        WHERE queue = ${queue}
-          AND lease_owner IS NULL
-          AND run_after <= now()
-          AND workflow = ANY(${[...workflows]}::text[])
-        ORDER BY priority DESC, run_after
-        LIMIT ${limit}
-        FOR UPDATE SKIP LOCKED
-      ))
-      RETURNING t.id, t.run_id, t.tenant_id, t.workflow, t.attempt, t.priority, t.run_after
+      WHERE t.id = ANY(ARRAY(SELECT id FROM chosen))
+      RETURNING t.id, t.run_id, t.tenant_id, t.workflow, t.attempt
     )
-    SELECT id::text AS id, run_id AS "runId", tenant_id AS "tenantId", workflow, attempt
-    FROM claimed
-    ORDER BY priority DESC, run_after`;
+    SELECT
+      coalesce((
+        SELECT json_agg(json_build_object(
+                 'id', c.id::text, 'runId', c.run_id, 'tenantId', c.tenant_id,
+                 'workflow', c.workflow, 'attempt', c.attempt)
+               ORDER BY ch.turn, ch.n)
+        FROM claimed c JOIN chosen ch ON ch.id = c.id
+      ), '[]'::json) AS tasks,
+      (SELECT tenant_id FROM ring WHERE n <= ${limit} ORDER BY n DESC LIMIT 1) AS "lastTenant",
+      (SELECT count(*)::int FROM ring WHERE n > 0) AS visited`;
+  if (row === undefined) throw new Error("the claim returned no row");
+  return {
+    tasks: row.tasks,
+    lastTenant: row.lastTenant,
+    // The ring found a tenant beyond the ones it claimed from only if one was left unseen.
+    sawEveryTenant: row.visited <= limit,
+  };
 }
 
 function checkBatch(limit: number): void {

@@ -122,8 +122,10 @@ export const tasks = pgTable(
     leaseExpiresAt: instant("lease_expires_at"),
   },
   (t) => [
-    index("tasks_ready")
-      .on(t.queue, t.priority.desc().nullsFirst(), t.runAfter)
+    // The claim takes turns across tenants (D101): it steps from tenant to tenant on this
+    // index, then reads each tenant's runnable tasks in priority and age order.
+    index("tasks_fair")
+      .on(t.queue, t.tenantId, t.priority.desc().nullsFirst(), t.runAfter)
       .where(sql`${t.leaseOwner} IS NULL`),
     index("tasks_leases")
       .on(t.leaseExpiresAt)

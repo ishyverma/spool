@@ -62,9 +62,12 @@
 
 - M6 step 6: the soak (`make bench SCENARIO=soak`) and hot/cold hygiene. 7.5 minutes at 495 runs/s (50% of the maximum), three runs: no throughput decay, `tasks` between 7 and 23 MiB with autovacuum keeping up, `steps` grown 14×. History stays unpartitioned until retention (D100). The soak's latency tail found two defects, both fixed and tested: notifying inside the commit serialised commits behind the disk (D98, migration 0006 drops the triggers), and heartbeats deadlocked with step batches by locking in another order (D99). What tail remains follows the laptop's swapping, shown by an interleaved A/B of the old and new commits and per-second `vm_stat` samples (docs/BENCHMARKS.md, Soak). Crashed harnesses no longer leave engines and workers running.
 
+- M7 step 1: fair scheduling across tenants (F12, D101). The claim takes turns: up to `limit` tenants with queued work, from where this engine left off on the queue, each giving an equal share. Its cost follows the claim size, as cheap as the old claim on the same data (docs/QUERY_PLANS.md). Proven by store tests (a 500-task tenant first in order gets one turn like the others) and through the engine (a small tenant's run starts within two tasks behind a 300-run backlog); both fail without the mechanism.
+
 ## Next
 
-- M7: flow control: concurrency limits and token-bucket rate limits (F10, F11), and fair scheduling across tenants with a fairness benchmark (F12).
+- M7 step 1, second half: the fairness benchmark (PRD: one tenant enqueues 100k runs while 50 tenants send one run a second each; small-tenant enqueue-to-start latency), measured before and after D101.
+- Then concurrency limits (F10) and token-bucket rate limits (F11).
 
 ## Not verified
 
