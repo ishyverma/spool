@@ -1,3 +1,4 @@
+import { killChildrenOnSignals } from "../harness/processes.js";
 import { runWorkerKill } from "./worker-kill.js";
 import { runZombie } from "./zombie.js";
 
@@ -13,6 +14,9 @@ function setting(name: string, fallback: number): number {
   if (!Number.isInteger(value) || value < 0) throw new Error(`${name} must be a whole number`);
   return value;
 }
+
+// Ctrl+C or SIGTERM stops the scenario's engine and workers too.
+killChildrenOnSignals();
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl === "") {

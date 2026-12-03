@@ -1,4 +1,8 @@
+import { killChildrenOnSignals } from "../harness/processes.js";
 import { runKillDemo } from "./demo.js";
+
+// Ctrl+C stops the demo's engine and workers too.
+killChildrenOnSignals();
 
 /** `make demo`: runs the kill -9 demo against DATABASE_URL and exits 1 if a check fails. */
 const databaseUrl = process.env.DATABASE_URL;

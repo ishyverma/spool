@@ -1,5 +1,43 @@
 import { spawn, type ChildProcess } from "node:child_process";
 
+/**
+ * Every child a harness started that is still running. When the harness process exits, by
+ * returning or after an uncaught exception, its children are killed with it: otherwise an
+ * engine and its workers outlive a crashed harness and keep polling a benchmark database
+ * for hours (seen after a harness crash). Signals are covered by killChildrenOnSignals;
+ * only a SIGKILL of the harness, which no process can act on, still leaves them behind.
+ */
+const running = new Set<ChildProcess>();
+let cleanupInstalled = false;
+
+function killAllChildren(): void {
+  for (const child of running) child.kill("SIGKILL");
+  running.clear();
+}
+
+function installCleanup(): void {
+  if (cleanupInstalled) return;
+  cleanupInstalled = true;
+  // "exit" runs after uncaught exceptions too; it may only do synchronous work, and kill is.
+  process.on("exit", killAllChildren);
+}
+
+/**
+ * For command-line harnesses (make bench, make chaos-long, make demo): Ctrl+C or SIGTERM
+ * kills the children and exits. Node's default for those signals skips "exit", so without
+ * this an interrupted harness would orphan its engine and workers. Not installed by
+ * default, so test runners keep their own signal handling.
+ */
+export function killChildrenOnSignals(): void {
+  installCleanup();
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      killAllChildren();
+      process.exit(signal === "SIGINT" ? 130 : 143);
+    });
+  }
+}
+
 /** A child process that prints one JSON object per line. */
 export class JsonProcess {
   readonly lines: unknown[] = [];
@@ -14,6 +52,10 @@ export class JsonProcess {
       env: { PATH: process.env.PATH ?? "", ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
+    installCleanup();
+    const child = this.#child;
+    running.add(child);
+    child.once("exit", () => running.delete(child));
     let partial = "";
     this.#child.stdout?.setEncoding("utf8");
     this.#child.stdout?.on("data", (chunk: string) => {

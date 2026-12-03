@@ -22,6 +22,8 @@ Every point is independent: a fresh database on the server (created and dropped 
 - **Keeping up** (`throughput`): a point is sustained when every trigger was accepted, every run finished, and the backlog cleared within max(1 s, 10% of the load's duration) after the last trigger. The ramp stops at the first point that is not. The p99 latency target (`BENCH_P99_LIMIT_MS`, the PRD's 100 ms) is judged separately: the result names both the highest sustained load and the highest that met the target.
 - **CPU** is the cumulative CPU time of the engine and worker processes over the load window (`ps`), as percent of one core, and Postgres's container CPU from `docker stats` when it runs in Docker. The summary names the likely limit: the engine's single JavaScript thread near 100%, Postgres near its Docker CPUs, or neither, when the limit is round trips and commit latency.
 
+Ctrl+C or SIGTERM stops the benchmark and every engine and worker it started. An interrupted run leaves its `bench_<id>` database on the server (dropping it needs the run to finish); remove it with `DROP DATABASE bench_<id>`.
+
 ## Knobs
 
 | Variable                             | Default                                                    | Meaning                                                                                                      |
