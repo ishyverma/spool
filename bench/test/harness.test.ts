@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, inject, it } from "vitest";
+import { fairnessHeadline, runFairness } from "../src/fairness.js";
 import { runPoint, type PointConfig, type PointResult } from "../src/point.js";
 import {
   hasUncommittedChanges,
@@ -171,6 +172,33 @@ describe("the harness against a real engine", () => {
     expect(result.samples.every((sample) => sample.tasksBytes > 0 && sample.stepsBytes > 0)).toBe(
       true,
     );
+  });
+});
+
+describe("the fairness scenario against a real engine", () => {
+  it("queues the backlog, starts every small tenant's run and measures both tenants", async () => {
+    const result = await runFairness({
+      adminUrl: inject("adminDatabaseUrl"),
+      backlogRuns: 300,
+      smallTenants: 3,
+      smallRunsPerSec: 2,
+      durationMs: 2000,
+      startTimeoutMs: 30_000,
+      stepsPerRun: 3,
+      stepMs: 0,
+      engines: 1,
+      workers: 1,
+      concurrency: 4,
+      engineEnv: {},
+    });
+
+    expect(result.backlog).toMatchObject({ accepted: 300, shed: 0 });
+    expect(result.small.load).toMatchObject({ due: 12, accepted: 12, shed: 0, failed: 0 });
+    expect(result.small).toMatchObject({ runs: 12, unstarted: 0 });
+    expect(result.small.lagMs.count).toBe(12);
+    expect(result.noisy.stepsPerSec).toBeGreaterThan(0);
+    expect(result.engineErrors).toBe(0);
+    expect(fairnessHeadline(result)).toMatch(/^small tenants: p50 .* behind a 300-run backlog/);
   });
 });
 

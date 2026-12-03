@@ -69,33 +69,52 @@ function isReady(line: unknown): line is { event: "ready" } {
  * processes, a fixed trigger rate for `durationMs`, then a drain until every run finished.
  * Everything is torn down afterwards, so points are independent.
  */
+export interface Cluster {
+  readonly engines: readonly RunningEngine[];
+  readonly workers: readonly JsonProcess[];
+}
+
+/**
+ * Starts the engines on `databaseUrl` and the worker processes, spread across the engines,
+ * and waits until every worker is connected. Every process started is added to `processes`
+ * as it starts, so the caller can stop them all even if a later one fails to start.
+ */
+export async function startCluster(
+  databaseUrl: string,
+  config: Pick<PointConfig, "engines" | "workers" | "concurrency" | "engineEnv">,
+  processes: JsonProcess[],
+): Promise<Cluster> {
+  const engines: RunningEngine[] = [];
+  // One at a time: each applies migrations on start, under their advisory lock.
+  for (let n = 0; n < config.engines; n++) {
+    const engine = await startEngine(databaseUrl, { ...config.engineEnv });
+    processes.push(engine.process);
+    engines.push(engine);
+  }
+  const engineFor = (n: number) => {
+    const engine = engines[n % engines.length];
+    if (engine === undefined) throw new RangeError("at least one engine is needed");
+    return engine;
+  };
+  const workers = Array.from(
+    { length: config.workers },
+    (_, n) =>
+      new JsonProcess(WORKER_ENTRY, {
+        SPOOL_URL: engineFor(n).url,
+        SPOOL_API_KEY: engineFor(n).apiKey,
+        BENCH_CONCURRENCY: String(config.concurrency),
+      }),
+  );
+  processes.push(...workers);
+  await Promise.all(workers.map((w) => w.waitForLine(isReady, "the worker to connect")));
+  return { engines, workers };
+}
+
 export async function runPoint(config: PointConfig): Promise<PointResult> {
   const db = await createBenchDatabase(config.adminUrl);
   const processes: JsonProcess[] = [];
   try {
-    const engines: RunningEngine[] = [];
-    // One at a time: each applies migrations on start, under their advisory lock.
-    for (let n = 0; n < config.engines; n++) {
-      const engine = await startEngine(db.url, { ...config.engineEnv });
-      processes.push(engine.process);
-      engines.push(engine);
-    }
-    const engineFor = (n: number) => {
-      const engine = engines[n % engines.length];
-      if (engine === undefined) throw new RangeError("at least one engine is needed");
-      return engine;
-    };
-    const workers = Array.from(
-      { length: config.workers },
-      (_, n) =>
-        new JsonProcess(WORKER_ENTRY, {
-          SPOOL_URL: engineFor(n).url,
-          SPOOL_API_KEY: engineFor(n).apiKey,
-          BENCH_CONCURRENCY: String(config.concurrency),
-        }),
-    );
-    processes.push(...workers);
-    await Promise.all(workers.map((w) => w.waitForLine(isReady, "the worker to connect")));
+    const { engines, workers } = await startCluster(db.url, config, processes);
 
     const enginePids = engines.map((engine) => pidOf(engine.process));
     const workerPids = workers.map(pidOf);
@@ -164,7 +183,7 @@ export async function runPoint(config: PointConfig): Promise<PointResult> {
   }
 }
 
-function pidOf(process: JsonProcess): number {
+export function pidOf(process: JsonProcess): number {
   const { pid } = process;
   if (pid === undefined) throw new Error("a benchmark process did not start");
   return pid;
