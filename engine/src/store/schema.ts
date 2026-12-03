@@ -30,6 +30,8 @@ export const runs = pgTable(
     output: jsonb("output"),
     error: jsonb("error"),
     idempotencyKey: text("idempotency_key"),
+    /** Limits how many runs with this key run at once (F10); kept on the run so a woken run's task gets it again. */
+    concurrencyKey: text("concurrency_key"),
     createdAt: instant("created_at").notNull().defaultNow(),
     updatedAt: instant("updated_at").notNull().defaultNow(),
   },
@@ -130,6 +132,10 @@ export const tasks = pgTable(
     index("tasks_leases")
       .on(t.leaseExpiresAt)
       .where(sql`${t.leaseOwner} IS NOT NULL`),
+    // Counts a key's running runs, which are its leased tasks (D103).
+    index("tasks_running_keys")
+      .on(t.concurrencyKey)
+      .where(sql`${t.leaseOwner} IS NOT NULL AND ${t.concurrencyKey} IS NOT NULL`),
     check("tasks_lease_check", sql`(${t.leaseOwner} IS NULL) = (${t.leaseExpiresAt} IS NULL)`),
   ],
 );
@@ -191,4 +197,18 @@ export const eventDeliveries = pgTable(
     eventId: bigint("event_id", { mode: "bigint" }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.runId, t.eventId] })],
+);
+
+/**
+ * Concurrency limits (F10): at most `max_running` runs with this key run at once. What is
+ * running is not stored: it is the key's leased tasks, counted when a claim needs it, so
+ * there is no counter to drift (D103).
+ */
+export const concurrencySlots = pgTable(
+  "concurrency_slots",
+  {
+    key: text("key").primaryKey(),
+    maxRunning: integer("max_running").notNull(),
+  },
+  (t) => [check("concurrency_slots_max_running_check", sql`${t.maxRunning} >= 1`)],
 );

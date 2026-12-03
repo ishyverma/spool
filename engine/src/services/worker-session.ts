@@ -185,22 +185,38 @@ export class WorkerSession {
   }
 
   failStep(failure: StepFailureReport): Promise<FailStepOutcome> {
-    return failStep(this.deps, { ...failure, workerId: this.identity.workerId });
+    return failStep(this.#leaseEnding, { ...failure, workerId: this.identity.workerId });
   }
 
   sleep(request: SleepRequest): Promise<void> {
-    return sleepRun(this.deps, { ...request, workerId: this.identity.workerId });
+    return sleepRun(this.#leaseEnding, { ...request, workerId: this.identity.workerId });
   }
 
   async waitForEvent(request: EventWaitRequest): Promise<WaitOutcome> {
-    const outcome = await waitForEvent(this.deps, { ...request, workerId: this.identity.workerId });
+    const outcome = await waitForEvent(this.#leaseEnding, {
+      ...request,
+      workerId: this.identity.workerId,
+    });
     // The event had arrived: the run's task is back in the queue, claimable now.
     if (outcome === "received") this.deps.notifier.claimable(this.identity.queue);
     return outcome;
   }
 
   async complete(completion: Completion): Promise<void> {
-    await completeTask(this.deps, { ...completion, workerId: this.identity.workerId });
+    await completeTask(this.#leaseEnding, { ...completion, workerId: this.identity.workerId });
+  }
+
+  /**
+   * The dependencies of the calls that end a lease: a lease ending on a run with a
+   * concurrency key frees a slot under its limit, which can make that queue claimable.
+   */
+  get #leaseEnding() {
+    return {
+      ...this.deps,
+      slotFreed: (queue: string) => {
+        this.deps.notifier.claimable(queue);
+      },
+    };
   }
 
   /** Renews the leases this worker still holds; returns the ones it no longer holds. */

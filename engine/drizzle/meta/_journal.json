@@ -57,6 +57,13 @@
       "when": 1796321493681,
       "tag": "0007_tasks_fair",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796325055587,
+      "tag": "0008_concurrency_limits",
+      "breakpoints": true
     }
   ]
 }

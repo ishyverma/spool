@@ -105,7 +105,7 @@ export async function resolveWaits(tx: Queryable, event: DeliveredEvent): Promis
       SET status = 'queued', updated_at = now()
       FROM matched m
       WHERE r.id = m.run_id AND r.status = ANY(${statusesThatCanBecome("queued")}::text[])
-      RETURNING r.id
+      RETURNING r.id, r.concurrency_key
     ),
     delivered AS (
       INSERT INTO event_deliveries (run_id, event_id)
@@ -117,8 +117,8 @@ export async function resolveWaits(tx: Queryable, event: DeliveredEvent): Promis
              now(), now()
       FROM matched m JOIN requeued q ON q.id = m.run_id
     )
-    INSERT INTO tasks (run_id, queue, tenant_id, workflow)
-    SELECT m.run_id, m.queue, m.tenant_id, m.workflow
+    INSERT INTO tasks (run_id, queue, tenant_id, workflow, concurrency_key)
+    SELECT m.run_id, m.queue, m.tenant_id, m.workflow, q.concurrency_key
     FROM matched m JOIN requeued q ON q.id = m.run_id
     RETURNING run_id AS "runId"`;
   return rows.map((row) => row.runId);

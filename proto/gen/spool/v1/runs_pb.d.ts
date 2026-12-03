@@ -45,6 +45,14 @@ export declare type TriggerRunRequest = Message<"spool.v1.TriggerRunRequest"> & 
    * @generated from field: optional string queue = 5;
    */
   queue?: string | undefined;
+
+  /**
+   * Runs with the same key run at most that key's concurrency limit at once (set with
+   * LimitsService); a key without a limit does not limit. Keys are shared by all tenants.
+   *
+   * @generated from field: optional string concurrency_key = 6;
+   */
+  concurrencyKey?: string | undefined;
 };
 
 /**

@@ -1,5 +1,6 @@
 import { statusesThatCanBecome } from "../domain/run-status.js";
-import type { Queryable } from "./transaction.js";
+import type { Sql } from "postgres";
+import { withTransaction, type Queryable } from "./transaction.js";
 
 /** One round trip claims at most this many tasks. */
 export const MAX_CLAIM_BATCH = 1000;
@@ -40,24 +41,43 @@ export interface ClaimResult {
   readonly sawEveryTenant: boolean;
 }
 
+/** A claimed task with its place in the claim's turn order. */
+interface PlacedTask extends ClaimedTask {
+  readonly place: number;
+}
+
+/** A task the first statement left for the limits: its key has a concurrency limit. */
+interface LimitedCandidate {
+  readonly id: string;
+  readonly key: string;
+  readonly place: number;
+}
+
 /**
  * Leases runnable tasks to `owner`, taking turns across tenants (F12, D101), so one
- * tenant's backlog of any depth cannot starve the others. Expiry uses the database clock,
- * so engine clock skew cannot shorten or extend a lease.
+ * tenant's backlog of any depth cannot starve the others, and never past a concurrency
+ * limit (F10, D103). Expiry uses the database clock, so engine clock skew cannot shorten
+ * or extend a lease.
  *
  * The claim visits up to `limit` tenants that have queued tasks, in tenant order starting
  * after `after` and wrapping around, then takes up to ⌈limit / tenants⌉ tasks from each,
  * highest priority then oldest first, and returns them in turns. Its cost follows the
  * claim's size, not the depth of any backlog or the number of tenants.
  *
+ * Tasks whose concurrency key has no limit are leased by that one statement. A key with a
+ * limit is counted there without locks, and a key already full is passed over, so a
+ * tenant held at its limit makes no claim wait. The rest are leased by leaseWithinLimits,
+ * which locks each key's limit and counts again.
+ *
  * Plan: a recursive skip scan finds each next tenant with one Index Only Scan step on
  * tasks_fair (queue, tenant_id, ...), fenced with OFFSET 0 so each probe runs once; each
  * tenant's tasks come from an Index Scan on tasks_fair with run_after as an index
- * condition, then LockRows; the UPDATE finds the picked rows by primary key, because
- * joining a CTE made the planner seq-scan the table (docs/QUERY_PLANS.md). Concurrent
- * claimers skip each other's locked rows instead of waiting.
+ * condition, then LockRows; a key's running runs are an Index Only Scan on
+ * tasks_running_keys; the UPDATE finds the picked rows by primary key, because joining a
+ * CTE made the planner seq-scan the table (docs/QUERY_PLANS.md). Concurrent claimers skip
+ * each other's locked rows instead of waiting.
  */
-export async function claimTasks(sql: Queryable, request: ClaimRequest): Promise<ClaimResult> {
+export async function claimTasks(sql: Sql, request: ClaimRequest): Promise<ClaimResult> {
   const { queue, workflows, owner, limit, leaseMs } = request;
   const after = request.after ?? "";
   checkBatch(limit);
@@ -70,7 +90,9 @@ export async function claimTasks(sql: Queryable, request: ClaimRequest): Promise
   // A probe that wraps past the end starts again at the first tenant, and the ring stops
   // before it reaches a tenant it already visited (one after `after`). It looks one tenant
   // further than it claims from, which tells whether it saw them all.
-  const [row] = await sql<{ tasks: ClaimedTask[]; lastTenant: string; visited: number }[]>`
+  const [row] = await sql<
+    { tasks: PlacedTask[]; limited: LimitedCandidate[]; lastTenant: string; visited: number }[]
+  >`
     WITH RECURSIVE ring(tenant_id, wrapped, n) AS (
       SELECT ${after}::text, false, 0
       UNION ALL
@@ -95,12 +117,12 @@ export async function claimTasks(sql: Queryable, request: ClaimRequest): Promise
         AND NOT (next.wrapped AND next.tenant_id > ${after}::text)
     ),
     picked AS (
-      SELECT p.id, r.n, p.turn
+      SELECT p.id, p.concurrency_key, r.n, p.turn
       FROM ring r
       CROSS JOIN LATERAL (
-        SELECT id, row_number() OVER () AS turn
+        SELECT id, concurrency_key, row_number() OVER () AS turn
         FROM (
-          SELECT id FROM tasks
+          SELECT id, concurrency_key FROM tasks
           WHERE queue = ${queue}
             AND tenant_id = r.tenant_id
             AND lease_owner IS NULL
@@ -115,33 +137,124 @@ export async function claimTasks(sql: Queryable, request: ClaimRequest): Promise
       WHERE r.n BETWEEN 1 AND ${limit}
     ),
     chosen AS (
-      SELECT id, n, turn FROM picked ORDER BY turn, n LIMIT ${limit}
+      SELECT id, concurrency_key, row_number() OVER (ORDER BY turn, n) AS place
+      FROM (SELECT * FROM picked ORDER BY turn, n LIMIT ${limit}) first
+    ),
+    -- Room left under each limit among the chosen keys, as this statement sees it.
+    room AS (
+      SELECT s.key, s.max_running - (
+               SELECT count(*) FROM tasks l
+               WHERE l.concurrency_key = s.key AND l.lease_owner IS NOT NULL) AS room
+      FROM concurrency_slots s
+      WHERE s.key IN (SELECT concurrency_key FROM chosen)
     ),
     claimed AS (
       UPDATE tasks t
       SET lease_owner = ${owner},
           lease_expires_at = now() + make_interval(secs => ${leaseMs / 1000}),
           attempt = t.attempt + 1
-      WHERE t.id = ANY(ARRAY(SELECT id FROM chosen))
+      WHERE t.id = ANY(ARRAY(
+        SELECT c.id FROM chosen c
+        WHERE c.concurrency_key IS NULL
+           OR NOT EXISTS (SELECT 1 FROM room WHERE room.key = c.concurrency_key)))
       RETURNING t.id, t.run_id, t.tenant_id, t.workflow, t.attempt
     )
     SELECT
       coalesce((
         SELECT json_agg(json_build_object(
                  'id', c.id::text, 'runId', c.run_id, 'tenantId', c.tenant_id,
-                 'workflow', c.workflow, 'attempt', c.attempt)
-               ORDER BY ch.turn, ch.n)
+                 'workflow', c.workflow, 'attempt', c.attempt, 'place', ch.place))
         FROM claimed c JOIN chosen ch ON ch.id = c.id
       ), '[]'::json) AS tasks,
+      coalesce((
+        SELECT json_agg(json_build_object('id', id::text, 'key', concurrency_key, 'place', place))
+        FROM (
+          SELECT c.id, c.concurrency_key, c.place, room.room,
+                 row_number() OVER (PARTITION BY c.concurrency_key ORDER BY c.place) AS nth
+          FROM chosen c JOIN room ON room.key = c.concurrency_key
+        ) ranked
+        WHERE nth <= room
+      ), '[]'::json) AS limited,
       (SELECT tenant_id FROM ring WHERE n <= ${limit} ORDER BY n DESC LIMIT 1) AS "lastTenant",
       (SELECT count(*)::int FROM ring WHERE n > 0) AS visited`;
   if (row === undefined) throw new Error("the claim returned no row");
+  const placed = [...row.tasks];
+  if (row.limited.length > 0) placed.push(...(await leaseWithinLimits(sql, row.limited, request)));
   return {
-    tasks: row.tasks,
+    tasks: placed
+      .toSorted((a, b) => a.place - b.place)
+      .map((task) => ({
+        id: task.id,
+        runId: task.runId,
+        tenantId: task.tenantId,
+        workflow: task.workflow,
+        attempt: task.attempt,
+      })),
     lastTenant: row.lastTenant,
     // The ring found a tenant beyond the ones it claimed from only if one was left unseen.
     sawEveryTenant: row.visited <= limit,
   };
+}
+
+/**
+ * Leases the candidates whose key has a concurrency limit, never past it (D103). Locks the
+ * keys' limits first, in key order, so claimers of one key take turns and no two lock each
+ * other's keys in a cycle; then counts the keys' running runs again in a statement of its
+ * own, whose snapshot begins after the locks are held and so sees every lease a claim that
+ * held them before committed. A candidate another claimer has taken since is skipped.
+ *
+ * Plan: primary-key lookups on concurrency_slots under LockRows; Index Only Scans on
+ * tasks_running_keys for the counts; primary-key lookups for the candidates and the UPDATE.
+ */
+async function leaseWithinLimits(
+  sql: Sql,
+  candidates: readonly LimitedCandidate[],
+  request: ClaimRequest,
+): Promise<PlacedTask[]> {
+  const keys = [...new Set(candidates.map((c) => c.key))];
+  return withTransaction(sql, async (tx) => {
+    await tx`
+      SELECT 1 FROM concurrency_slots WHERE key = ANY(${keys}::text[])
+      ORDER BY key FOR UPDATE`;
+    return tx<PlacedTask[]>`
+      WITH candidate AS (
+        SELECT * FROM unnest(${candidates.map((c) => c.id)}::bigint[],
+                             ${candidates.map((c) => c.key)}::text[],
+                             ${candidates.map((c) => c.place)}::int[]) AS c(id, key, place)
+      ),
+      room AS (
+        SELECT s.key, s.max_running - (
+                 SELECT count(*) FROM tasks l
+                 WHERE l.concurrency_key = s.key AND l.lease_owner IS NOT NULL) AS room
+        FROM concurrency_slots s
+        WHERE s.key = ANY(${keys}::text[])
+      ),
+      free AS (
+        SELECT t.id FROM tasks t
+        WHERE t.id = ANY(${candidates.map((c) => c.id)}::bigint[])
+          AND t.lease_owner IS NULL AND t.run_after <= now()
+        FOR UPDATE SKIP LOCKED
+      ),
+      allowed AS (
+        SELECT id, place FROM (
+          SELECT c.id, c.place, room.room,
+                 row_number() OVER (PARTITION BY c.key ORDER BY c.place) AS nth
+          FROM candidate c JOIN free f ON f.id = c.id JOIN room ON room.key = c.key
+        ) ranked
+        WHERE nth <= room
+      ),
+      claimed AS (
+        UPDATE tasks t
+        SET lease_owner = ${request.owner},
+            lease_expires_at = now() + make_interval(secs => ${request.leaseMs / 1000}),
+            attempt = t.attempt + 1
+        WHERE t.id = ANY(ARRAY(SELECT id FROM allowed))
+        RETURNING t.id, t.run_id, t.tenant_id, t.workflow, t.attempt
+      )
+      SELECT c.id::text AS id, c.run_id AS "runId", c.tenant_id AS "tenantId", c.workflow,
+             c.attempt, a.place::int AS place
+      FROM claimed c JOIN allowed a ON a.id = c.id`;
+  });
 }
 
 function checkBatch(limit: number): void {
@@ -233,13 +346,16 @@ export interface NewTask {
   readonly queue: string;
   readonly tenantId: string;
   readonly workflow: string;
+  /** The run's concurrency key, if it has one (F10). */
+  readonly concurrencyKey: string | undefined;
 }
 
 /** Makes a run claimable now. The unique run_id keeps it to one task per run. */
 export async function insertTask(tx: Queryable, task: NewTask): Promise<void> {
   await tx`
-    INSERT INTO tasks (run_id, queue, tenant_id, workflow)
-    VALUES (${task.runId}, ${task.queue}, ${task.tenantId}, ${task.workflow})`;
+    INSERT INTO tasks (run_id, queue, tenant_id, workflow, concurrency_key)
+    VALUES (${task.runId}, ${task.queue}, ${task.tenantId}, ${task.workflow},
+            ${task.concurrencyKey ?? null})`;
 }
 
 /**
@@ -269,9 +385,15 @@ export interface LeaseToken {
   readonly attempt: number;
 }
 
+export interface DeletedTask {
+  readonly runId: string;
+  readonly queue: string;
+  readonly concurrencyKey: string | null;
+}
+
 /**
  * Deletes a task only while `owner` still holds its lease for `attempt`, and returns its
- * run id; undefined means the lease was lost and nothing changed. This is the fencing
+ * run, queue and concurrency key; undefined means the lease was lost and nothing changed. This is the fencing
  * check: a worker whose lease expired is refused even before the reaper notices (D10), and
  * a worker replaced by a newer claim no longer matches the attempt.
  *
@@ -284,15 +406,15 @@ export interface LeaseToken {
 export async function deleteLeasedTask(
   tx: Queryable,
   lease: LeaseToken,
-): Promise<string | undefined> {
-  const [row] = await tx<{ runId: string }[]>`
+): Promise<DeletedTask | undefined> {
+  const [row] = await tx<DeletedTask[]>`
     DELETE FROM tasks
     WHERE id = ${lease.taskId}::bigint
       AND lease_owner = ${lease.owner}
       AND attempt = ${lease.attempt}
       AND lease_expires_at > now()
-    RETURNING run_id AS "runId"`;
-  return row?.runId;
+    RETURNING run_id AS "runId", queue, concurrency_key AS "concurrencyKey"`;
+  return row;
 }
 
 export interface LockedTask {
@@ -300,6 +422,7 @@ export interface LockedTask {
   readonly tenantId: string;
   readonly queue: string;
   readonly workflow: string;
+  readonly concurrencyKey: string | null;
   /** Consecutive failures of the run's next step. */
   readonly stepFailures: number;
 }
@@ -318,7 +441,7 @@ export async function lockLeasedTask(
 ): Promise<LockedTask | undefined> {
   const [row] = await tx<LockedTask[]>`
     SELECT run_id AS "runId", tenant_id AS "tenantId", queue, workflow,
-           step_failures AS "stepFailures"
+           concurrency_key AS "concurrencyKey", step_failures AS "stepFailures"
     FROM tasks
     WHERE id = ${lease.taskId}::bigint
       AND lease_owner = ${lease.owner}
@@ -424,7 +547,7 @@ export async function lockLeasedTasks(
   if (leases.length === 0) return new Map();
   const rows = await tx<LockedLease[]>`
     SELECT t.id::text AS "taskId", t.run_id AS "runId", t.tenant_id AS "tenantId", t.queue,
-           t.workflow, t.step_failures AS "stepFailures"
+           t.workflow, t.concurrency_key AS "concurrencyKey", t.step_failures AS "stepFailures"
     FROM tasks t
     JOIN unnest(${leases.map((l) => l.taskId)}::bigint[], ${leases.map((l) => l.owner)}::text[],
                 ${leases.map((l) => l.attempt)}::int[]) AS held(id, owner, attempt)

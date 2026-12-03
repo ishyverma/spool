@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package spool.v1;
+
+// Flow control an operator sets: how many runs of a concurrency key may run at once.
+service LimitsService {
+  // Sets a key's limit, replacing any earlier one. Applies to claims that start after it;
+  // runs already running keep running, so a lowered limit takes effect as they finish.
+  rpc SetConcurrencyLimit(SetConcurrencyLimitRequest) returns (SetConcurrencyLimitResponse) {}
+  // Removes a key's limit, so its runs are no longer limited.
+  rpc DeleteConcurrencyLimit(DeleteConcurrencyLimitRequest) returns (DeleteConcurrencyLimitResponse) {}
+}
+
+message SetConcurrencyLimitRequest {
+  // The concurrency key runs are triggered with.
+  string key = 1;
+  // At least 1.
+  int32 max_running = 2;
+}
+
+message SetConcurrencyLimitResponse {}
+
+message DeleteConcurrencyLimitRequest {
+  string key = 1;
+}
+
+message DeleteConcurrencyLimitResponse {
+  // False when the key had no limit.
+  bool deleted = 1;
+}

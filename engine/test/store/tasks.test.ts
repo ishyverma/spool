@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import postgres from "postgres";
+import postgres, { type Sql } from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   claimTasks as claimRound,
@@ -7,7 +7,7 @@ import {
   type ClaimedTask,
   type ClaimRequest,
 } from "../../src/store/tasks.js";
-import type { Queryable } from "../../src/store/transaction.js";
+import { deleteConcurrencyLimit, setConcurrencyLimit } from "../../src/store/limits.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
 
 let db: TestDatabase;
@@ -21,12 +21,13 @@ afterAll(async () => {
 });
 
 /** The tasks one claim leased, for tests about what is claimed rather than whose turn. */
-async function claimTasks(sql: Queryable, claim: ClaimRequest): Promise<ClaimedTask[]> {
+async function claimTasks(sql: Sql, claim: ClaimRequest): Promise<ClaimedTask[]> {
   return (await claimRound(sql, claim)).tasks;
 }
 
 interface SeedOptions {
   readonly tenant?: string;
+  readonly key?: string;
   readonly workflow?: string;
   readonly priority?: number;
   /** Seconds from the database's now(); positive means not yet runnable. */
@@ -40,10 +41,10 @@ function freshQueue(): string {
 
 async function seed(queue: string, count: number, options: SeedOptions = {}): Promise<string[]> {
   const rows = await db.sql<{ runId: string }[]>`
-    INSERT INTO tasks (run_id, queue, tenant_id, workflow, priority, run_after)
+    INSERT INTO tasks (run_id, queue, tenant_id, workflow, priority, run_after, concurrency_key)
     SELECT gen_random_uuid(), ${queue}, ${options.tenant ?? "t"}, ${options.workflow ?? "w"},
            ${options.priority ?? 0},
-           now() + make_interval(secs => ${options.runAfterSeconds ?? 0})
+           now() + make_interval(secs => ${options.runAfterSeconds ?? 0}), ${options.key ?? null}
     FROM generate_series(1, ${count})
     RETURNING run_id AS "runId"`;
   return rows.map((row) => row.runId);
@@ -219,6 +220,140 @@ describe("claimTasks across tenants", () => {
 
     expect(claim).toEqual({ tasks: [], lastTenant: "m", sawEveryTenant: true });
   });
+});
+
+describe("claimTasks with concurrency limits", () => {
+  /** Keys are global: each test uses its own. */
+  const freshKey = () => `k-${randomUUID()}`;
+
+  async function leasedWith(key: string): Promise<number> {
+    const [row] = await db.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM tasks
+      WHERE concurrency_key = ${key} AND lease_owner IS NOT NULL`;
+    return row?.count ?? 0;
+  }
+
+  it("never leases more runs of a key than its limit, and leases the rest as usual", async () => {
+    const queue = freshQueue();
+    const key = freshKey();
+    await setConcurrencyLimit(db.sql, key, 2);
+    await seed(queue, 5, { key });
+    await seed(queue, 3);
+
+    const claimed = await claimTasks(db.sql, request(queue, { limit: 10 }));
+
+    expect(claimed).toHaveLength(5);
+    expect(await leasedWith(key)).toBe(2);
+  });
+
+  it("leases nothing more of a full key until one of its leases ends", async () => {
+    const queue = freshQueue();
+    const key = freshKey();
+    await setConcurrencyLimit(db.sql, key, 2);
+    await seed(queue, 5, { key });
+    await claimTasks(db.sql, request(queue, { limit: 10 }));
+
+    await expect(claimTasks(db.sql, request(queue, { owner: "worker-2" }))).resolves.toEqual([]);
+
+    await db.sql`
+      DELETE FROM tasks WHERE id = (
+        SELECT min(id) FROM tasks WHERE concurrency_key = ${key} AND lease_owner IS NOT NULL)`;
+    expect(await claimTasks(db.sql, request(queue, { owner: "worker-2" }))).toHaveLength(1);
+    expect(await leasedWith(key)).toBe(2);
+  });
+
+  it("does not limit a key without a limit, nor one whose limit was removed", async () => {
+    const queue = freshQueue();
+    const key = freshKey();
+    await seed(queue, 4, { key });
+    await setConcurrencyLimit(db.sql, key, 1);
+    expect(await deleteConcurrencyLimit(db.sql, key)).toBe(true);
+    expect(await deleteConcurrencyLimit(db.sql, key)).toBe(false);
+
+    expect(await claimTasks(db.sql, request(queue, { limit: 10 }))).toHaveLength(4);
+  });
+
+  it("applies a raised limit to the next claim", async () => {
+    const queue = freshQueue();
+    const key = freshKey();
+    await setConcurrencyLimit(db.sql, key, 1);
+    await seed(queue, 4, { key });
+    await claimTasks(db.sql, request(queue, { limit: 10 }));
+
+    await setConcurrencyLimit(db.sql, key, 3);
+
+    expect(await claimTasks(db.sql, request(queue, { limit: 10 }))).toHaveLength(2);
+  });
+
+  it("does not let a tenant held at its limit hold up the others", async () => {
+    const queue = freshQueue();
+    const key = freshKey();
+    await setConcurrencyLimit(db.sql, key, 1);
+    // First in tenant order, oldest, and its key full after one run.
+    await seed(queue, 200, { tenant: "a-limited", key, runAfterSeconds: -60 });
+    for (const tenant of ["b", "c", "d"]) await seed(queue, 1, { tenant });
+
+    const { tasks } = await claimRound(db.sql, request(queue, { limit: 4 }));
+    const next = await claimRound(db.sql, request(queue, { limit: 4 }));
+
+    expect(tasks.map((task) => task.tenantId).toSorted()).toEqual(["a-limited", "b", "c", "d"]);
+    expect(next.tasks).toEqual([]);
+  });
+
+  it(
+    "never runs more of a key than its limit with many claimers and leases ending",
+    { timeout: 120_000 },
+    async () => {
+      const queue = freshQueue();
+      const keys = Array.from({ length: 6 }, freshKey);
+      const max = 3;
+      for (const key of keys) {
+        await setConcurrencyLimit(db.sql, key, max);
+        await seed(queue, 150, { key, tenant: `tenant-${key}` });
+      }
+      const pool = postgres(db.url, { max: 40 });
+      let overLimit = 0;
+      const done = new AbortController();
+      // Watches the whole time, not just at the end: a limit broken for a moment is broken.
+      const watcher = (async () => {
+        while (!done.signal.aborted) {
+          const [row] = await pool<{ worst: number | null }[]>`
+            SELECT max(n)::int AS worst FROM (
+              SELECT count(*) AS n FROM tasks
+              WHERE queue = ${queue} AND lease_owner IS NOT NULL GROUP BY concurrency_key) k`;
+          if ((row?.worst ?? 0) > max) overLimit += 1;
+        }
+      })();
+
+      // Each claimer runs what it gets to completion (deletes the task) and claims again.
+      const claimer = async (n: number) => {
+        let after = "";
+        for (;;) {
+          const claim = await claimRound(
+            pool,
+            request(queue, { owner: `worker-${String(n)}`, limit: 4, after }),
+          );
+          after = claim.lastTenant;
+          if (claim.tasks.length === 0) {
+            const [left] = await pool<{ count: number }[]>`
+              SELECT count(*)::int AS count FROM tasks WHERE queue = ${queue}`;
+            if (left?.count === 0) return;
+            continue;
+          }
+          await pool`DELETE FROM tasks WHERE id = ANY(${claim.tasks.map((t) => t.id)}::bigint[])`;
+        }
+      };
+      try {
+        await Promise.all(Array.from({ length: 32 }, (_, n) => claimer(n)));
+      } finally {
+        done.abort();
+        await watcher;
+        await pool.end();
+      }
+
+      expect(overLimit).toBe(0);
+    },
+  );
 });
 
 describe("claimTasks under contention", () => {

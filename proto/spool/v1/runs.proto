@@ -23,6 +23,9 @@ message TriggerRunRequest {
   optional string idempotency_key = 4;
   // Defaults to "default".
   optional string queue = 5;
+  // Runs with the same key run at most that key's concurrency limit at once (set with
+  // LimitsService); a key without a limit does not limit. Keys are shared by all tenants.
+  optional string concurrency_key = 6;
 }
 
 message TriggerRunResponse {

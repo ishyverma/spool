@@ -58,6 +58,8 @@ export function startReaper(options: ReaperOptions): Reaper {
     // A run that keeps killing its workers needs an operator: a warning, with the count.
     if (failed > 0) {
       logger.warn({ failed, maxLeaseExpiries }, "runs failed: their lease kept expiring");
+      // Their leases ended, which frees slots under any concurrency limits they held.
+      options.onClaimable?.();
     }
   };
 

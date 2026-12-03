@@ -10,13 +10,15 @@ export interface NewRun {
   readonly workflow: string;
   readonly input: JsonValue;
   readonly idempotencyKey: string | undefined;
+  readonly concurrencyKey: string | undefined;
 }
 
 export async function insertRun(tx: Queryable, run: NewRun): Promise<string> {
   const [row] = await tx<{ id: string }[]>`
-    INSERT INTO runs (id, tenant_id, workflow, status, input, idempotency_key)
+    INSERT INTO runs (id, tenant_id, workflow, status, input, idempotency_key, concurrency_key)
     VALUES (coalesce(${run.id ?? null}::uuid, uuidv7()), ${run.tenantId}, ${run.workflow},
-            'queued', ${jsonb(run.input)}::text::jsonb, ${run.idempotencyKey ?? null})
+            'queued', ${jsonb(run.input)}::text::jsonb, ${run.idempotencyKey ?? null},
+            ${run.concurrencyKey ?? null})
     RETURNING id`;
   if (row === undefined) throw new Error("INSERT ... RETURNING returned no row");
   return row.id;

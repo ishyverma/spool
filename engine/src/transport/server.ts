@@ -9,6 +9,7 @@ import type { AdmissionControl } from "../services/admission.js";
 import { requireApiKey } from "./auth.js";
 import { errorBoundary } from "./errors.js";
 import { detectProtocol } from "./protocol.js";
+import { registerLimitsService } from "./limits-service.js";
 import { registerRunService } from "./run-service.js";
 import { MAX_PAYLOAD_BYTES } from "./validation.js";
 import { registerWorkerService } from "./worker-service.js";
@@ -86,6 +87,11 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       registerRunService(router, {
         sql: options.sql,
         admission: options.admission,
+        logger: options.logger,
+        notifier: options.notifier,
+      });
+      registerLimitsService(router, {
+        sql: options.sql,
         logger: options.logger,
         notifier: options.notifier,
       });
