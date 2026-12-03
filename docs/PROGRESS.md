@@ -50,13 +50,15 @@
 
 - M6 step 1: worker streams answer requests concurrently (D93). The baseline's engine answered each stream's requests one at a time, so four workers capped step transactions in progress at four. Now up to 1,024 per stream, each reply sent as it finishes. Proven by a report blocked on a locked row while another run's report on the same stream is answered (it timed out before). Measured (docs/BENCHMARKS.md, M6 table): 484 to 1,946 steps/s sustained, and at 50% load enqueue-to-start p50 141 to 45 ms and p99 255 to 102 ms. The new plateau is per-step statements and commits through the 10-connection pool.
 
+- M6 step 2: group commit of step reports (D94). One batcher per engine takes the reports waiting when one of four flush slots frees (no timer), up to 100, one per task, and records them in one transaction of set-based statements, each report judged on its own and answered after the commit. Proven by the batcher's unit tests, a real batch mixing every kind of report, and concurrent batches over the same 200 tasks in shuffled orders (they deadlock without id-ordered locking). Measured: 1,946 to 7,914 steps/s sustained (the PRD's 2,000 target is met), at 50% load enqueue-to-start p50 39 ms and p99 108 ms, step ack p50 6.1 ms. The next limit is the single engine process (79% of a core). The benchmark ramp's default rates now reach 2,000 runs/s.
+
 ## Next
 
-- M6 step 2: group commit of step reports. An engine-wide batcher takes the step reports waiting when a flush can start (up to 100, a few flushes in flight) and records them in one transaction with set-based statements: one fenced `FOR UPDATE` of the batch's tasks in id order, one journal-position query, one `INSERT` of the recorded steps, one runs update, one lease renewal; each report is still judged on its own (lease, duplicate, mismatch, gap) and answered after the commit. Proof: the journal, fencing and stress tests unchanged; a batch mixing valid, stale, duplicate and mismatched reports answers each correctly; then `make bench` against the step 1 numbers.
+- M6 step 3: LISTEN/NOTIFY wake-ups and one claimer per engine. A trigger, a wake or a retry notifies its queue on commit; each engine holds one dedicated LISTEN connection and wakes its claimer, which claims for all its streams with free slots in one query and hands the tasks out, falling back to the 250 ms poll if a notification is missed. Proof: dispatch without waiting for the poll, a missed notification still delivered by the poll, never more tasks than a stream pulled, a lost LISTEN connection reconnected; then `make bench` for enqueue-to-start at light load against the 250 ms floor.
 
 ## Not verified
 
-- PRD targets not yet met (docs/BENCHMARKS.md): 2,000 steps/s (1,946 after M6 step 1) and enqueue-to-start p99 under 50 ms (102 ms at 50% load; the 250 ms poll floor at light load).
+- PRD latency target not yet met (docs/BENCHMARKS.md): enqueue-to-start p99 under 50 ms (108 ms at 50% load; the 250 ms poll floor at light load). The throughput target is met (7,914 steps/s).
 - The baseline is from a laptop with everything on one machine and Postgres in Docker Desktop; repeats of one point vary widely (p99 523 ms to 3 s at the overloaded point).
 - Recovery time is lease + reaper interval + the next claim; measured only in a test on a laptop (under 2 s with a 1 s lease), not benchmarked.
 - A completion whose reply was lost and is resent gets `LEASE_LOST` even though the first copy committed; the SDK logs it as possibly applied (D62). Completions are not idempotent on the engine side yet.

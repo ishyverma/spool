@@ -22,20 +22,20 @@ Every point is independent: a fresh database on the server (created and dropped 
 
 ## Knobs
 
-| Variable                             | Default                                | Meaning                                                                     |
-| ------------------------------------ | -------------------------------------- | --------------------------------------------------------------------------- |
-| `DATABASE_URL`                       | `make up`'s server                     | A server where the harness may create and drop databases                    |
-| `BENCH_RATES`                        | `10,25,50,100,150,200,300,400,600,800` | Runs triggered per second at each `throughput` point                        |
-| `BENCH_MAX_STEPS_PER_SEC`            | none                                   | The `latency` scenario's 100%                                               |
-| `BENCH_DURATION_MS`                  | `10000`                                | Load per point                                                              |
-| `BENCH_WARMUP_MS`                    | `2000`                                 | Runs triggered this early are left out of latency                           |
-| `BENCH_STEPS`                        | `10`                                   | Steps per run                                                               |
-| `BENCH_STEP_MS`                      | `0`                                    | Simulated work per step                                                     |
-| `BENCH_WORKERS`, `BENCH_CONCURRENCY` | `4`, `64`                              | Worker processes and slots each                                             |
-| `BENCH_REPEATS`                      | `3`                                    | Runs per point; the median is kept                                          |
-| `BENCH_POOL_SIZE`                    | `10`                                   | The engine's Postgres pool (`SPOOL_DB_POOL_SIZE`)                           |
-| `BENCH_P99_LIMIT_MS`                 | `100`                                  | The latency target                                                          |
-| `BENCH_DRAIN_TIMEOUT_MS`             | `30000`                                | How long the backlog may take before a point fails                          |
-| `BENCH_PG_CONTAINER`                 | `spool-postgres-1`                     | Docker container to sample Postgres CPU from                                |
-| `BENCH_RESULTS_DIR`                  | `results`                              | Output directory, relative to `bench/`                                      |
-| `BENCH_NOTES`                        | empty                                  | Free text recorded with the result, such as what else the machine was doing |
+| Variable                             | Default                                                    | Meaning                                                                     |
+| ------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `DATABASE_URL`                       | `make up`'s server                                         | A server where the harness may create and drop databases                    |
+| `BENCH_RATES`                        | `10,25,50,100,150,200,300,400,600,800,1000,1200,1500,2000` | Runs triggered per second at each `throughput` point                        |
+| `BENCH_MAX_STEPS_PER_SEC`            | none                                                       | The `latency` scenario's 100%                                               |
+| `BENCH_DURATION_MS`                  | `10000`                                                    | Load per point                                                              |
+| `BENCH_WARMUP_MS`                    | `2000`                                                     | Runs triggered this early are left out of latency                           |
+| `BENCH_STEPS`                        | `10`                                                       | Steps per run                                                               |
+| `BENCH_STEP_MS`                      | `0`                                                        | Simulated work per step                                                     |
+| `BENCH_WORKERS`, `BENCH_CONCURRENCY` | `4`, `64`                                                  | Worker processes and slots each                                             |
+| `BENCH_REPEATS`                      | `3`                                                        | Runs per point; the median is kept                                          |
+| `BENCH_POOL_SIZE`                    | `10`                                                       | The engine's Postgres pool (`SPOOL_DB_POOL_SIZE`)                           |
+| `BENCH_P99_LIMIT_MS`                 | `100`                                                      | The latency target                                                          |
+| `BENCH_DRAIN_TIMEOUT_MS`             | `30000`                                                    | How long the backlog may take before a point fails                          |
+| `BENCH_PG_CONTAINER`                 | `spool-postgres-1`                                         | Docker container to sample Postgres CPU from                                |
+| `BENCH_RESULTS_DIR`                  | `results`                                                  | Output directory, relative to `bench/`                                      |
+| `BENCH_NOTES`                        | empty                                                      | Free text recorded with the result, such as what else the machine was doing |
