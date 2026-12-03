@@ -8,7 +8,10 @@ make bench SCENARIO=throughput            # ramp the load until the engine falls
 make bench SCENARIO=latency BENCH_MAX_STEPS_PER_SEC=<from throughput>   # 25/50/75% of max
 make bench SCENARIO=scale-out            # the throughput ramp with 1, 2 and 4 engines
 make bench SCENARIO=soak BENCH_SOAK_RUNS_PER_SEC=<70% of max> BENCH_DURATION_MS=900000   # steady load, sampled
+make bench SCENARIO=fairness BENCH_DURATION_MS=60000   # 50 small tenants behind a 100k-run backlog
 ```
+
+The `fairness` scenario (PRD): one tenant, `noisy`, queues `BENCH_FAIRNESS_BACKLOG` runs as fast as the engine takes them; then `BENCH_FAIRNESS_TENANTS` small tenants each trigger `BENCH_FAIRNESS_RATE` runs a second for `BENCH_DURATION_MS` while the backlog drains, and the harness waits up to `BENCH_DRAIN_TIMEOUT_MS` for every small run to start. It reports the small tenants' enqueue-to-start percentiles, their shed and never-started runs, and the noisy tenant's steps per second meanwhile (`summary.md`, `result.json`).
 
 Each scenario writes `bench/results/<date>-<scenario>-<commit>/`: `points.csv` (every measured point), `meta.json` (hardware, versions, Postgres settings, every knob), `chart.svg` and `summary.md` (the chart, its data as a table, and what limits each point). A result from a working tree with uncommitted changes is marked `-dirty`.
 
@@ -45,6 +48,9 @@ Ctrl+C or SIGTERM stops the benchmark and every engine and worker it started. An
 | `BENCH_PG_CONTAINER`                 | `spool-postgres-1`                                         | Docker container to sample Postgres CPU from                                                                 |
 | `BENCH_SOAK_RUNS_PER_SEC`            | none                                                       | The `soak` scenario's steady rate                                                                            |
 | `BENCH_SAMPLE_EVERY_MS`              | `30000`                                                    | How often the `soak` samples throughput and table sizes (`samples.csv`)                                      |
+| `BENCH_FAIRNESS_BACKLOG`             | `100000`                                                   | Runs the noisy tenant queues in the `fairness` scenario                                                      |
+| `BENCH_FAIRNESS_TENANTS`             | `50`                                                       | Small tenants in the `fairness` scenario                                                                     |
+| `BENCH_FAIRNESS_RATE`                | `1`                                                        | Runs per second each small tenant triggers                                                                   |
 | `BENCH_KEEP_DATABASE`                | unset                                                      | `1` leaves each point's database in place afterwards, to study its runs; drop it by hand                     |
 | `BENCH_RESULTS_DIR`                  | `results`                                                  | Output directory, relative to `bench/`                                                                       |
 | `BENCH_NOTES`                        | empty                                                      | Free text recorded with the result, such as what else the machine was doing                                  |

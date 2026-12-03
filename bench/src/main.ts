@@ -1,6 +1,7 @@
 import { killChildrenOnSignals } from "@spool/chaos/harness/processes";
 import postgres from "postgres";
 import { serverSettings } from "./database.js";
+import { fairnessHeadline, runFairness, writeFairnessResults } from "./fairness.js";
 import { runPoint, type PointResult } from "./point.js";
 import { collectMeta, writeResults, writeSamples } from "./report.js";
 import { throughputDrift } from "./sampler.js";
@@ -46,9 +47,10 @@ if (
   (scenario !== "throughput" &&
     scenario !== "latency" &&
     scenario !== "scale-out" &&
-    scenario !== "soak")
+    scenario !== "soak" &&
+    scenario !== "fairness")
 ) {
-  console.error("usage: DATABASE_URL=… main.js throughput|latency|scale-out|soak");
+  console.error("usage: DATABASE_URL=… main.js throughput|latency|scale-out|soak|fairness");
   process.exit(2);
 }
 
@@ -156,6 +158,28 @@ if (scenario === "throughput") {
     throw new Error("the latency scenario needs BENCH_MAX_STEPS_PER_SEC from a throughput run");
   const points = await latency(max, [0.25, 0.5, 0.75], options);
   await save("latency", points, `latency at 25/50/75% of ${String(max)} steps/s`);
+} else if (scenario === "fairness") {
+  // PRD fairness: one tenant queues a backlog, then many small tenants trigger while it drains.
+  const fairness = {
+    backlogRuns: number("BENCH_FAIRNESS_BACKLOG", 100_000),
+    smallTenants: number("BENCH_FAIRNESS_TENANTS", 50),
+    smallRunsPerSec: number("BENCH_FAIRNESS_RATE", 1),
+  };
+  const result = await runFairness({
+    ...options.point,
+    ...fairness,
+    startTimeoutMs: settings.drainTimeoutMs,
+  });
+  const headline = fairnessHeadline(result);
+  log(headline);
+  const meta = await collectMeta("fairness", pgSettings, { ...settings, ...fairness }, pgContainer);
+  const directory = await writeFairnessResults(
+    process.env.BENCH_RESULTS_DIR ?? "results",
+    meta,
+    result,
+    logLines,
+  );
+  log(`results in ${directory}`);
 } else if (scenario === "soak") {
   // PRD soak: one long point at a steady load, sampled over time, to see whether anything decays.
   const rate = number("BENCH_SOAK_RUNS_PER_SEC", 0);
