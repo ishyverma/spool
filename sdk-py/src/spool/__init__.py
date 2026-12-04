@@ -3,7 +3,7 @@ worker or engine crash, and resume from their last recorded step."""
 
 from ._backoff import Backoff
 from .client import Client, TriggeredRun
-from .context import Context
+from .context import Context, Duration, LlmCall, LlmStream
 from .errors import (
     LeaseLostError,
     NonRetryableError,
@@ -20,7 +20,10 @@ __all__ = [
     "Backoff",
     "Client",
     "Context",
+    "Duration",
     "LeaseLostError",
+    "LlmCall",
+    "LlmStream",
     "NonRetryableError",
     "RequestFailedError",
     "SpoolError",

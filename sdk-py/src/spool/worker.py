@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import grpc
 
 from ._backoff import Backoff
-from ._json import from_value, to_stored, to_value
+from ._json import Json, from_value, to_stored, to_value
 from .context import (
     DEFAULT_MAX_ATTEMPTS,
     MAX_ERROR_MESSAGE,
@@ -34,6 +34,9 @@ from .errors import (
     LeaseLostError,
     NonRetryableError,
     RequestFailedError,
+    RunSleepingError,
+    RunThrottledError,
+    RunWaitingError,
     StepFailedError,
     StepMismatchError,
     WorkerStoppedError,
@@ -419,6 +422,14 @@ class Worker:
             )
         elif isinstance(reason, StepMismatchError):
             self._log.error("%s stopped: %s", fields, reason)
+        elif isinstance(reason, RunSleepingError):
+            self._log.info("%s sleeping for %d ms", fields, reason.duration_ms)
+        elif isinstance(reason, RunWaitingError):
+            self._log.info("%s waiting for the event %r", fields, reason.event)
+        elif isinstance(reason, RunThrottledError):
+            self._log.info(
+                "%s waiting %d ms for the rate limit %r", fields, reason.wait_ms, reason.key
+            )
         else:
             self._log.info("%s stopped on this worker: %s", fields, reason)
 
@@ -451,6 +462,13 @@ class _Port:
                     name=step.name,
                     output=to_value(step.output),
                     duration_ms=step.duration_ms,
+                    llm=None
+                    if step.llm is None
+                    else pb.LlmUsage(
+                        model=step.llm.model,
+                        input_tokens=step.llm.input_tokens,
+                        output_tokens=step.llm.output_tokens,
+                    ),
                     task_id=self._lease.task_id,
                     attempt=self._lease.attempt,
                 )
@@ -473,6 +491,67 @@ class _Port:
                 )
             )
         )
+
+    async def record_sleep(self, seq: int, name: str, duration_ms: int) -> None:
+        await self.deliver(
+            lambda rid: pb.ConnectRequest(
+                sleep=pb.Sleep(
+                    request_id=rid,
+                    task_id=self._lease.task_id,
+                    attempt=self._lease.attempt,
+                    seq=seq,
+                    name=name,
+                    duration_ms=duration_ms,
+                )
+            )
+        )
+
+    async def record_wait(
+        self, seq: int, name: str, event: str, match: dict[str, Json], timeout_ms: int
+    ) -> None:
+        await self.deliver(
+            lambda rid: pb.ConnectRequest(
+                wait_for_event=pb.WaitForEvent(
+                    request_id=rid,
+                    task_id=self._lease.task_id,
+                    attempt=self._lease.attempt,
+                    seq=seq,
+                    name=name,
+                    event_name=event,
+                    match=to_value(match).struct_value,
+                    timeout_ms=timeout_ms,
+                )
+            )
+        )
+
+    async def record_throttle(self, seq: int, name: str, key: str) -> int:
+        ack = await self.deliver(
+            lambda rid: pb.ConnectRequest(
+                throttle=pb.Throttle(
+                    request_id=rid,
+                    task_id=self._lease.task_id,
+                    attempt=self._lease.attempt,
+                    seq=seq,
+                    name=name,
+                    key=key,
+                    cost=1,
+                )
+            )
+        )
+        wait_ms: int = ack.wait_ms
+        return wait_ms
+
+    def send_tokens(self, seq: int, text: str) -> None:
+        # Not answered, so not tracked: text sent while disconnected is simply lost.
+        connection = self._worker._connection
+        if connection is not None:
+            connection.send(
+                pb.ConnectRequest(
+                    llm_tokens=pb.LlmTokens(
+                        task_id=self._lease.task_id, attempt=self._lease.attempt, seq=seq, text=text
+                    )
+                )
+            )
 
     async def deliver(self, build: Callable[[int], pb.ConnectRequest]) -> pb.Ack:
         """Sends until acknowledged, resending with backoff across disconnects and
