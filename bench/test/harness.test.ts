@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, inject, it } from "vitest";
 import { agentHeadline, agentLimits, MAX_SLOTS_PER_WORKER, sizeAgentLoad } from "../src/agent.js";
+import { eventsHeadline, runEvents, type EventsResult } from "../src/events.js";
 import { fairnessHeadline, runFairness } from "../src/fairness.js";
 import { runPoint, type PointConfig, type PointResult } from "../src/point.js";
 import {
@@ -244,6 +245,43 @@ describe("the agent-realistic scenario against a real engine", () => {
     // and a loaded machine only lengthen runs, up to the slots there are.
     expect(result.peakRunning).toBeGreaterThanOrEqual(20);
     expect(result.peakRunning).toBeLessThanOrEqual(sizing.workers * sizing.slotsPerWorker);
+  });
+});
+
+describe("the events scenario", () => {
+  it.each([
+    ["one-name", 1],
+    ["name-per-sender", 4],
+  ] as const)("sends %s events, each answered one stored", async (naming, names) => {
+    const result = await runEvents({
+      adminUrl: inject("adminDatabaseUrl"),
+      engineEnv: {},
+      senders: 4,
+      durationMs: 1000,
+      naming,
+    });
+
+    expect(result).toMatchObject({ naming, senders: 4, failed: 0, engineErrors: 0, names });
+    expect(result.sent).toBeGreaterThan(0);
+    expect(result.stored).toBe(result.sent);
+    expect(result.latencyMs.count).toBe(result.sent);
+  });
+
+  it("compares a hot name with a name per sender", () => {
+    const result = (naming: EventsResult["naming"], eventsPerSec: number): EventsResult => ({
+      naming,
+      senders: 32,
+      sent: 100,
+      failed: 0,
+      eventsPerSec,
+      latencyMs: percentiles([1, 2, 3]),
+      stored: 100,
+      names: 1,
+      engineErrors: 0,
+    });
+    expect(eventsHeadline([result("one-name", 500), result("name-per-sender", 2000)])).toMatch(
+      /^32 senders: one-name: 500 events\/s.*name-per-sender: 2000 events\/s.*one name gets 25% of the spread rate$/,
+    );
   });
 });
 

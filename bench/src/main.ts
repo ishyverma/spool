@@ -2,6 +2,7 @@ import { killChildrenOnSignals } from "@spool/chaos/harness/processes";
 import postgres from "postgres";
 import { agentHeadline, agentLimits, sizeAgentLoad } from "./agent.js";
 import { serverSettings } from "./database.js";
+import { eventsHeadline, runEvents, writeEventsResults, type EventsResult } from "./events.js";
 import { fairnessHeadline, runFairness, writeFairnessResults } from "./fairness.js";
 import { runPoint, type PointResult } from "./point.js";
 import { collectMeta, writeResults, writeSamples } from "./report.js";
@@ -51,10 +52,11 @@ if (
     scenario !== "scale-out" &&
     scenario !== "soak" &&
     scenario !== "fairness" &&
-    scenario !== "agent-realistic")
+    scenario !== "agent-realistic" &&
+    scenario !== "events")
 ) {
   console.error(
-    "usage: DATABASE_URL=… main.js throughput|latency|scale-out|soak|fairness|agent-realistic",
+    "usage: DATABASE_URL=… main.js throughput|latency|scale-out|soak|fairness|agent-realistic|events",
   );
   process.exit(2);
 }
@@ -184,6 +186,35 @@ if (scenario === "throughput") {
     process.env.BENCH_RESULTS_DIR ?? "results",
     meta,
     result,
+    logLines,
+  );
+  log(`results in ${directory}`);
+} else if (scenario === "events") {
+  // D84: sending events of one name is serialised by its lock; measure that against a name per sender.
+  const senders = number("BENCH_EVENT_SENDERS", 32);
+  const results: EventsResult[] = [];
+  for (const naming of ["one-name", "name-per-sender"] as const) {
+    const result = await runEvents({
+      adminUrl,
+      engineEnv: options.point.engineEnv,
+      senders,
+      durationMs: settings.durationMs,
+      naming,
+      keepDatabase: options.point.keepDatabase === true,
+    });
+    log(
+      `${naming}: ${result.eventsPerSec.toFixed(0)} events/s, p50 ${result.latencyMs.p50.toFixed(1)} ms, ` +
+        `p99 ${result.latencyMs.p99.toFixed(1)} ms, ${String(result.failed)} failed`,
+    );
+    results.push(result);
+  }
+  const headline = eventsHeadline(results);
+  log(headline);
+  const meta = await collectMeta("events", pgSettings, { ...settings, senders }, pgContainer);
+  const directory = await writeEventsResults(
+    process.env.BENCH_RESULTS_DIR ?? "results",
+    meta,
+    results,
     logLines,
   );
   log(`results in ${directory}`);

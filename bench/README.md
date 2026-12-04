@@ -10,7 +10,10 @@ make bench SCENARIO=scale-out            # the throughput ramp with 1, 2 and 4 e
 make bench SCENARIO=soak BENCH_SOAK_RUNS_PER_SEC=<70% of max> BENCH_DURATION_MS=900000   # steady load, sampled
 make bench SCENARIO=fairness BENCH_DURATION_MS=60000   # 50 small tenants behind a 100k-run backlog
 make bench SCENARIO=agent-realistic BENCH_DURATION_MS=60000 BENCH_WARMUP_MS=30000   # 10k runs of slow steps at once
+make bench SCENARIO=events BENCH_DURATION_MS=15000   # SendEvent on one hot name against a name per sender
 ```
+
+The `events` scenario measures the cost of the per-name event lock (D84): `BENCH_EVENT_SENDERS` closed-loop senders (32) call SendEvent with no runs waiting for `BENCH_DURATION_MS`, first all on one name, then each on its own, on a fresh database and engine each. It reports events/s and round-trip percentiles for both, and checks that every answered send was stored (`summary.md`, `result.json`).
 
 The `agent-realistic` scenario (PRD): every step works for a uniform 200 ms to 5 s (`BENCH_AGENT_STEP_MIN_MS`, `BENCH_AGENT_STEP_MAX_MS`), like a model call, and the trigger rate is sized by Little's law to keep `BENCH_AGENT_RUNNING` runs (10,000) running at once: the target divided by the mean run's work, 384.6 runs/s for 10 steps. The workers get a fifth more slots than the target, 1,000 each (the SDK's most), so 12 of them by default; `BENCH_WORKERS` and `BENCH_CONCURRENCY` are ignored. It runs one point, once. Steps/s follow the offered load here, not Spool's capacity; what it shows is whether the engine carries that many runs: the peak running at once (`peak_running_runs`, from the database), enqueue-to-start, and the gap Spool adds between slow steps. Warm-up should cover the climb to the target, about one mean run.
 
@@ -54,6 +57,7 @@ Ctrl+C or SIGTERM stops the benchmark and every engine and worker it started. An
 | `BENCH_FAIRNESS_BACKLOG`              | `100000`                                                   | Runs the noisy tenant queues in the `fairness` scenario                                                      |
 | `BENCH_FAIRNESS_TENANTS`              | `50`                                                       | Small tenants in the `fairness` scenario                                                                     |
 | `BENCH_FAIRNESS_RATE`                 | `1`                                                        | Runs per second each small tenant triggers                                                                   |
+| `BENCH_EVENT_SENDERS`                 | `32`                                                       | Closed-loop SendEvent senders in the `events` scenario                                                       |
 | `BENCH_AGENT_RUNNING`                 | `10000`                                                    | Runs the `agent-realistic` scenario keeps running at once                                                    |
 | `BENCH_AGENT_STEP_MIN_MS`, `…_MAX_MS` | `200`, `5000`                                              | The range each `agent-realistic` step works for                                                              |
 | `BENCH_KEEP_DATABASE`                 | unset                                                      | `1` leaves each point's database in place afterwards, to study its runs; drop it by hand                     |

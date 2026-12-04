@@ -71,9 +71,10 @@ agent:
 	pnpm -r run build
 	SPOOL_URL=$${SPOOL_URL:-http://127.0.0.1:7070} pnpm --filter @spool/example-agent start
 
-# Benchmarks (bench/README.md): SCENARIO=throughput, latency, scale-out, soak, fairness or agent-realistic, against DATABASE_URL's
-# server, where the harness creates and drops one database per point. Postgres CPU is
-# sampled from the BENCH_PG_CONTAINER Docker container (default: `make up`'s).
+# Benchmarks (bench/README.md): SCENARIO=throughput, latency, scale-out, soak, fairness,
+# agent-realistic or events, against DATABASE_URL's server, where the harness creates and
+# drops one database per point. Postgres CPU is sampled from the BENCH_PG_CONTAINER Docker
+# container (default: `make up`'s).
 bench:
 	pnpm -r run build
 	BENCH_PG_CONTAINER=$${BENCH_PG_CONTAINER:-spool-postgres-1} pnpm --filter @spool/bench bench $(SCENARIO)

@@ -72,6 +72,8 @@
 
 - Gap from M5–M7: the PRD's `agent-realistic` benchmark (D105). `make bench SCENARIO=agent-realistic` keeps 10k runs of 10 steps (200 ms to 5 s each) running at once; every point now also records its peak running runs. Proven by a small run against a real engine (30 runs at once; fails with fixed-length steps) and by the sizing's tests. Result in docs/BENCHMARKS.md (Agent-realistic).
 
+- Gap from M4/M6: D84's hot event name was never measured. `make bench SCENARIO=events` sends events from closed-loop senders on one name and on a name each (D106). Proven against a real engine (every answered send stored; the distinct names stored fail the test when every sender shares one name).
+
 ## Next
 
 - M7 is done. M8 per the PRD: the Python SDK, the dashboard and observability.
@@ -103,7 +105,7 @@
 - Events are kept forever: retention is F19 (P2), which D100 left history partitioning for; SendEvent has no idempotency key: a webhook delivered twice stores two events, and a run with two waits for that name could take one copy each.
 - One event that matches many waits ends them all in one statement, with no batch bound.
 - A wait's step records `started_at` when the wait ended, not when it began.
-- Events and waits of one name in one tenant are serialised by a lock; a very hot event name is a throughput limit, not measured.
+- Events and waits of one name in one tenant are serialised by a lock, so a very hot event name is a throughput limit: measured for sends with no runs waiting (D106, docs/BENCHMARKS.md, Events), not with many waits resolved per send.
 - No chaos scenario includes event waits yet.
 - `sdk-ts/test/worker.test.ts` "keep a run that outlasts several leases with its first worker" failed once in three full-suite runs on 2026-12-03 (a 600 ms lease with 400 ms of slack lapsed while the chaos tests loaded the CPU); it passed 6 of 6 alone and in two more full runs. Not yet explained beyond CPU contention; watch it in CI.
 - `agent-realistic` gave its target once in two runs: the other, on a swapping laptop, had 302 trigger requests fail and its runs queue for slots (docs/BENCHMARKS.md). The load generator counts failed triggers but does not record why they failed.
