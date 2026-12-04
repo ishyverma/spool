@@ -1,5 +1,6 @@
 import { killChildrenOnSignals } from "@spool/chaos/harness/processes";
 import postgres from "postgres";
+import { agentHeadline, agentLimits, sizeAgentLoad } from "./agent.js";
 import { serverSettings } from "./database.js";
 import { fairnessHeadline, runFairness, writeFairnessResults } from "./fairness.js";
 import { runPoint, type PointResult } from "./point.js";
@@ -49,9 +50,12 @@ if (
     scenario !== "latency" &&
     scenario !== "scale-out" &&
     scenario !== "soak" &&
-    scenario !== "fairness")
+    scenario !== "fairness" &&
+    scenario !== "agent-realistic")
 ) {
-  console.error("usage: DATABASE_URL=… main.js throughput|latency|scale-out|soak|fairness");
+  console.error(
+    "usage: DATABASE_URL=… main.js throughput|latency|scale-out|soak|fairness|agent-realistic",
+  );
   process.exit(2);
 }
 
@@ -129,6 +133,7 @@ async function save(
   points: readonly PointResult[],
   headline: string,
   overrides: Readonly<Record<string, number>> = {},
+  limits?: readonly string[],
 ): Promise<string> {
   const meta = await collectMeta(
     name,
@@ -144,6 +149,7 @@ async function save(
     p99LimitMs,
     headline,
     logLines,
+    limits,
   );
   log(`results in ${directory}`);
   logLines.length = 0;
@@ -181,6 +187,49 @@ if (scenario === "throughput") {
     logLines,
   );
   log(`results in ${directory}`);
+} else if (scenario === "agent-realistic") {
+  // PRD agent-realistic: slow steps like LLM calls, with about 10k runs running at once.
+  const workload = {
+    targetRunning: number("BENCH_AGENT_RUNNING", 10_000),
+    stepsPerRun: settings.stepsPerRun,
+    stepMinMs: number("BENCH_AGENT_STEP_MIN_MS", 200),
+    stepMaxMs: number("BENCH_AGENT_STEP_MAX_MS", 5000),
+  };
+  const sizing = sizeAgentLoad(workload);
+  log(
+    `${sizing.ratePerSec.toFixed(1)} runs/s for a ${(sizing.meanRunMs / 1000).toFixed(1)} s mean run; ` +
+      `${String(sizing.workers)} workers × ${String(sizing.slotsPerWorker)} slots`,
+  );
+  // The last runs need time to finish their slow steps: allow three of the longest runs.
+  const drainTimeoutMs = Math.max(
+    settings.drainTimeoutMs,
+    3 * workload.stepsPerRun * workload.stepMaxMs,
+  );
+  const point = await runPoint({
+    ...options.point,
+    ratePerSec: sizing.ratePerSec,
+    stepMs: workload.stepMinMs,
+    stepMaxMs: workload.stepMaxMs,
+    workers: sizing.workers,
+    concurrency: sizing.slotsPerWorker,
+    drainTimeoutMs,
+  });
+  await save(
+    "agent-realistic",
+    [point],
+    agentHeadline(point, workload),
+    {
+      ...workload,
+      stepMs: workload.stepMinMs,
+      stepMaxMs: workload.stepMaxMs,
+      ratePerSec: sizing.ratePerSec,
+      workers: sizing.workers,
+      concurrency: sizing.slotsPerWorker,
+      drainTimeoutMs,
+      repeats: 1,
+    },
+    [agentLimits(point, sizing.meanRunMs)],
+  );
 } else if (scenario === "soak") {
   // PRD soak: one long point at a steady load, sampled over time, to see whether anything decays.
   const rate = number("BENCH_SOAK_RUNS_PER_SEC", 0);

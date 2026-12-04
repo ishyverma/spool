@@ -23,6 +23,11 @@ export interface Measurements {
    * engine keeps up, growing with the backlog when it does not.
    */
   readonly drainMs: number;
+  /**
+   * The most runs running at once: between a run's first step's start and its last step's
+   * finish. With slow steps (agent-realistic) it shows how many runs the engine carried.
+   */
+  readonly peakRunning: number;
 }
 
 /**
@@ -58,6 +63,20 @@ export async function measure(
                               - (SELECT min(created_at) FROM runs))::float8 * 1000 AS "spanMs",
            extract(epoch FROM (SELECT max(finished_at) FROM steps)
                               - (SELECT max(created_at) FROM runs))::float8 * 1000 AS "drainMs"`;
+  // Each run adds one at its first start and removes one at its last finish; at a tie the
+  // finish counts first, so the peak never counts a run that ended as the next began.
+  const [peak] = await sql<{ peak: number | null }[]>`
+    WITH spans AS (
+      SELECT min(started_at) AS first_start, max(finished_at) AS last_finish
+      FROM steps GROUP BY run_id
+    ),
+    edges AS (
+      SELECT first_start AS at, 1 AS delta FROM spans
+      UNION ALL
+      SELECT last_finish, -1 FROM spans
+    )
+    SELECT max(running)::int AS peak
+    FROM (SELECT sum(delta) OVER (ORDER BY at, delta ROWS UNBOUNDED PRECEDING) AS running FROM edges) AS r`;
   const spanMs = span?.spanMs ?? Number.NaN;
   return {
     runs: counts?.runs ?? 0,
@@ -67,5 +86,6 @@ export async function measure(
     stepGapMs: percentiles(gaps.map((row) => Math.max(0, row.ms))),
     stepsPerSec: spanMs > 0 ? ((span?.steps ?? 0) * 1000) / spanMs : Number.NaN,
     drainMs: span?.drainMs ?? Number.NaN,
+    peakRunning: peak?.peak ?? 0,
   };
 }

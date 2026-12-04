@@ -33,13 +33,25 @@ const logger: Logger = {
   },
 };
 
-const bench = workflow(BENCH_WORKFLOW, async (ctx, input: { steps: number; stepMs?: number }) => {
+interface BenchInput {
+  readonly steps: number;
+  /** Simulated work per step; 0 for overhead benchmarks. */
+  readonly stepMs?: number;
+  /** With it, each step's work is uniform in [stepMs, stepMaxMs], like LLM calls (agent-realistic). */
+  readonly stepMaxMs?: number;
+}
+
+function workMs(input: BenchInput): number {
+  const min = input.stepMs ?? 0;
+  const max = input.stepMaxMs ?? min;
+  return max > min ? min + Math.random() * (max - min) : min;
+}
+
+const bench = workflow(BENCH_WORKFLOW, async (ctx, input: BenchInput) => {
   for (let i = 0; i < input.steps; i++) {
     await ctx.step(`s${String(i)}`, async () => {
-      // Optional simulated work (agent-realistic scenarios); 0 for overhead benchmarks.
-      if (input.stepMs !== undefined && input.stepMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, input.stepMs));
-      }
+      const ms = workMs(input);
+      if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
       return i;
     });
   }
