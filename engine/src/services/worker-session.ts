@@ -147,7 +147,7 @@ export class WorkerSession {
    * nothing is leased that the worker did not receive while the stream is open.
    */
   async dispatch(signal: AbortSignal, deliver: (task: TaskAssignment) => boolean): Promise<void> {
-    const { sql, logger, leaseMs, pollIntervalMs, wakeups, turns } = this.deps;
+    const { sql, logger, leaseMs, pollIntervalMs, wakeups, turns, metrics } = this.deps;
     const { queue } = this.identity;
     while (!signal.aborted) {
       if (this.#wanted === 0) {
@@ -156,12 +156,14 @@ export class WorkerSession {
       }
       let claim: WorkerClaim;
       const asked = this.#wanted;
+      const endClaimTimer = metrics.claimDuration.startTimer();
       try {
         claim = await claimTasksForWorker(
           sql,
           { ...this.identity, maxTasks: asked, after: turns.after(queue) },
           leaseMs,
         );
+        endClaimTimer();
       } catch (error) {
         if (isDatabaseUnavailable(error))
           logger.warn({ err: error }, "claim failed: database unavailable");
@@ -173,6 +175,9 @@ export class WorkerSession {
       const { tasks } = claim;
       for (const task of tasks) {
         this.#wanted--;
+        // A clamp: run_after and the claim share the database clock, but a task made due
+        // by the claim's own statement time can read a hair negative.
+        metrics.scheduleLag.observe({ queue }, Math.max(0, task.waitedMs) / 1000);
         const log = { runId: task.runId, taskId: task.taskId, attempt: task.attempt };
         if (deliver(task)) logger.debug({ ...log, workerId: this.identity.workerId }, "task sent");
         // The stream closed under us: the lease expires and another worker gets the task.

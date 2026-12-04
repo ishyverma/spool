@@ -66,6 +66,10 @@ describe("reaper", () => {
 
     expect(await leaseState(db.sql, queue)).toEqual({ leased: 2, released: 5, maxExpiries: 1 });
     expect(await expiredCount(metrics)).toBe(5);
+    // Each released task runs again: counted as a retry for its expired lease.
+    expect((await metrics.retries.get()).values).toEqual([
+      expect.objectContaining({ labels: { reason: "lease_expired" }, value: 5 }),
+    ]);
   });
 
   it("releases a backlog larger than one batch in a single sweep", async () => {

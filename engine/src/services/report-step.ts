@@ -56,6 +56,8 @@ export async function reportSteps(
   const llms: (LlmRecord | undefined)[] = commands.map((c) =>
     c.llm === undefined ? undefined : { ...c.llm, costUsd: llmCostUsd(deps.llmPrices, c.llm) },
   );
+  // Each report's workflow, from its lease, for the step duration metric.
+  const workflows: (string | undefined)[] = commands.map(() => undefined);
   const outcomes = await withTransaction(deps.sql, async (tx): Promise<ReportOutcome[]> => {
     const locked = await lockLeasedTasks(
       tx,
@@ -63,7 +65,9 @@ export async function reportSteps(
     );
     const held = commands.flatMap((command, index) => {
       const lease = locked.get(command.taskId);
-      return lease === undefined ? [] : [{ index, command, runId: lease.runId }];
+      if (lease === undefined) return [];
+      workflows[index] = lease.workflow;
+      return [{ index, command, runId: lease.runId }];
     });
     const positions = await journalPositions(
       tx,
@@ -135,8 +139,17 @@ export async function reportSteps(
   for (const [index, outcome] of outcomes.entries()) {
     if (!outcome.ok && outcome.error instanceof LeaseLostError)
       deps.metrics.fencedCompletions.inc();
+    if (!outcome.ok || !outcome.value.recorded) continue;
+    const command = commands[index];
+    const workflow = workflows[index];
+    if (command !== undefined && workflow !== undefined) {
+      deps.metrics.stepDuration.observe(
+        { workflow, step: command.name },
+        command.durationMs / 1000,
+      );
+    }
     const llm = llms[index];
-    if (outcome.ok && outcome.value.recorded && llm !== undefined) countLlmUsage(deps.metrics, llm);
+    if (llm !== undefined) countLlmUsage(deps.metrics, llm);
   }
   return outcomes;
 }

@@ -27,6 +27,8 @@ export interface ClaimedTask {
   readonly workflow: string;
   /** Fencing token: a completion must present it. */
   readonly attempt: number;
+  /** How long the task had been due (since run_after) when claimed, on the database clock. */
+  readonly waitedMs: number;
 }
 
 export interface ClaimResult {
@@ -157,13 +159,15 @@ export async function claimTasks(sql: Sql, request: ClaimRequest): Promise<Claim
         SELECT c.id FROM chosen c
         WHERE c.concurrency_key IS NULL
            OR NOT EXISTS (SELECT 1 FROM room WHERE room.key = c.concurrency_key)))
-      RETURNING t.id, t.run_id, t.tenant_id, t.workflow, t.attempt
+      RETURNING t.id, t.run_id, t.tenant_id, t.workflow, t.attempt,
+                extract(epoch FROM now() - t.run_after)::float8 * 1000 AS waited_ms
     )
     SELECT
       coalesce((
         SELECT json_agg(json_build_object(
                  'id', c.id::text, 'runId', c.run_id, 'tenantId', c.tenant_id,
-                 'workflow', c.workflow, 'attempt', c.attempt, 'place', ch.place))
+                 'workflow', c.workflow, 'attempt', c.attempt, 'waitedMs', c.waited_ms,
+                 'place', ch.place))
         FROM claimed c JOIN chosen ch ON ch.id = c.id
       ), '[]'::json) AS tasks,
       coalesce((
@@ -189,6 +193,7 @@ export async function claimTasks(sql: Sql, request: ClaimRequest): Promise<Claim
         tenantId: task.tenantId,
         workflow: task.workflow,
         attempt: task.attempt,
+        waitedMs: task.waitedMs,
       })),
     lastTenant: row.lastTenant,
     // The ring found a tenant beyond the ones it claimed from only if one was left unseen.
@@ -249,10 +254,11 @@ async function leaseWithinLimits(
             lease_expires_at = now() + make_interval(secs => ${request.leaseMs / 1000}),
             attempt = t.attempt + 1
         WHERE t.id = ANY(ARRAY(SELECT id FROM allowed))
-        RETURNING t.id, t.run_id, t.tenant_id, t.workflow, t.attempt
+        RETURNING t.id, t.run_id, t.tenant_id, t.workflow, t.attempt,
+                  extract(epoch FROM now() - t.run_after)::float8 * 1000 AS waited_ms
       )
       SELECT c.id::text AS id, c.run_id AS "runId", c.tenant_id AS "tenantId", c.workflow,
-             c.attempt, a.place::int AS place
+             c.attempt, c.waited_ms AS "waitedMs", a.place::int AS place
       FROM claimed c JOIN allowed a ON a.id = c.id`;
   });
 }
@@ -359,17 +365,21 @@ export async function insertTask(tx: Queryable, task: NewTask): Promise<void> {
 }
 
 /**
- * Tasks queued or leased. A plain count is fine because tasks holds only active runs;
- * the queue depth loop runs it about once a second, not per request.
+ * Tasks queued or leased per queue: the queue depth gauge, and admission's total. A full
+ * scan is fine because tasks holds only active runs, and the queue depth loop runs it about
+ * once a second, not per request.
+ *
+ * Plan: Seq Scan on tasks with a HashAggregate by queue.
  */
-export async function countTasks(sql: Queryable): Promise<number> {
-  const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM tasks`;
-  return row?.count ?? 0;
+export async function countTasksByQueue(sql: Queryable): Promise<Map<string, number>> {
+  const rows = await sql<{ queue: string; count: number }[]>`
+    SELECT queue, count(*)::int AS count FROM tasks GROUP BY queue`;
+  return new Map(rows.map((row) => [row.queue, row.count]));
 }
 
 /**
  * Tasks queued or leased per tenant, for admission once the queue is full (D102). A full
- * scan like countTasks, run only while the queue is full.
+ * scan like countTasksByQueue, run only while the queue is full.
  *
  * Plan: Seq Scan on tasks with a HashAggregate by tenant.
  */

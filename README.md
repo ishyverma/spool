@@ -118,6 +118,8 @@ new Worker({ url: "http://127.0.0.1:7070", apiKey, workflows: [research] }).star
 
 Each step runs once and is recorded; if the worker dies, another one replays the recorded steps from the journal and carries on from the first unrecorded one. Workers talk to the engine over one bidirectional stream (`WorkerService.Connect`, HTTP/2 Connect or gRPC; see [`proto/spool/v1/workers.proto`](proto/spool/v1/workers.proto)), so other languages can implement the protocol.
 
+The same port serves Prometheus metrics at `GET /metrics`, without the key: queue depth, schedule lag, claim and step durations, retries, fenced completions, expired leases and model tokens and cost ([D107](docs/DECISIONS.md)).
+
 ## See it survive `kill -9`
 
 ```sh

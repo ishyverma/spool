@@ -3,6 +3,7 @@ import { createTestDatabase, type TestDatabase } from "../../../engine/test/supp
 import { runClient, startTestServer, transport } from "../../../engine/test/support/server.js";
 import { json } from "../../../engine/test/support/stream-worker.js";
 import type { LlmPrices } from "../../../engine/src/domain/llm.js";
+import type { EngineMetrics } from "../../../engine/src/observability/metrics.js";
 import type { RunningServer } from "../../../engine/src/transport/server.js";
 import type { Logger } from "../../src/logger.js";
 import { Worker, type WorkerOptions } from "../../src/worker.js";
@@ -21,6 +22,7 @@ export class TestEngine {
     readonly drainTimeoutMs: number,
     readonly idleTimeoutMs: number | undefined,
     readonly llmPrices: LlmPrices,
+    readonly metrics: EngineMetrics | undefined,
   ) {}
 
   /** `drainTimeoutMs`: how long a stop waits for requests in progress before cutting them. */
@@ -31,6 +33,8 @@ export class TestEngine {
       drainTimeoutMs?: number;
       idleTimeoutMs?: number;
       llmPrices?: LlmPrices;
+      /** Counted into by the engine; one per engine unless given. */
+      metrics?: EngineMetrics;
     } = {},
   ): Promise<TestEngine> {
     const engine = new TestEngine(
@@ -39,6 +43,7 @@ export class TestEngine {
       options.drainTimeoutMs ?? 5000,
       options.idleTimeoutMs,
       options.llmPrices ?? new Map(),
+      options.metrics,
     );
     await engine.restart();
     return engine;
@@ -68,6 +73,7 @@ export class TestEngine {
       drainTimeoutMs: this.drainTimeoutMs,
       ...(this.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: this.idleTimeoutMs }),
       llmPrices: this.llmPrices,
+      ...(this.metrics === undefined ? {} : { metrics: this.metrics }),
     });
     this.#port = Number(new URL(this.#server.url).port);
   }

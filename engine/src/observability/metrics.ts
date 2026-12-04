@@ -1,4 +1,4 @@
-import { Counter, Registry } from "prom-client";
+import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from "prom-client";
 
 /**
  * The engine's Prometheus metrics, in a registry of its own rather than prom-client's
@@ -20,7 +20,24 @@ export interface EngineMetrics {
   readonly llmTokens: Counter<"model" | "direction">;
   /** Cost of recorded ctx.llm steps with a configured price, by model. */
   readonly llmCostUsd: Counter<"model">;
+  /** Tasks queued or leased, by queue: the backlog, and the input for scaling workers. */
+  readonly queueDepth: Gauge<"queue">;
+  /** From a task's run_after to its claim, by queue: the delay users see. */
+  readonly scheduleLag: Histogram<"queue">;
+  /** One claim statement, the hottest query. */
+  readonly claimDuration: Histogram;
+  /** A recorded step's own duration, as its worker measured it, by workflow and step. */
+  readonly stepDuration: Histogram<"workflow" | "step">;
+  /** Steps that will run again, by why: step_error (it threw) or lease_expired. */
+  readonly retries: Counter<"reason">;
 }
+
+/** Seconds, from a millisecond to an hour: claims and schedule lag sit at the low end. */
+const LATENCY_BUCKETS = [
+  0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60,
+];
+/** Seconds, for steps: tool calls in milliseconds, model calls in seconds to minutes. */
+const STEP_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900];
 
 export function createMetrics(): EngineMetrics {
   const registry = new Registry();
@@ -64,5 +81,46 @@ export function createMetrics(): EngineMetrics {
       labelNames: ["model"],
       registers: [registry],
     }),
+    queueDepth: new Gauge({
+      name: "spool_queue_depth",
+      help: "Tasks queued or leased, by queue, as last measured",
+      labelNames: ["queue"],
+      registers: [registry],
+    }),
+    scheduleLag: new Histogram({
+      name: "spool_schedule_lag_seconds",
+      help: "Time from a task becoming due (run_after) to its claim, by queue",
+      labelNames: ["queue"],
+      buckets: LATENCY_BUCKETS,
+      registers: [registry],
+    }),
+    claimDuration: new Histogram({
+      name: "spool_claim_duration_seconds",
+      help: "Time one claim for a worker took, including its runs' inputs and journals",
+      buckets: LATENCY_BUCKETS,
+      registers: [registry],
+    }),
+    stepDuration: new Histogram({
+      name: "spool_step_duration_seconds",
+      help: "Duration of recorded steps as their workers measured them, by workflow and step",
+      labelNames: ["workflow", "step"],
+      buckets: STEP_BUCKETS,
+      registers: [registry],
+    }),
+    retries: new Counter({
+      name: "spool_retries_total",
+      help: "Steps that will run again, by reason: step_error (the step threw) or lease_expired",
+      labelNames: ["reason"],
+      registers: [registry],
+    }),
   };
+}
+
+/**
+ * Adds Node's process metrics (CPU, memory, event loop delay, GC) to the registry, prefixed
+ * `spool_`. Only the engine process does this: the event loop delay is the engine's
+ * single-thread limit (docs/BENCHMARKS.md), and tests that create many registries skip it.
+ */
+export function collectProcessMetrics(metrics: EngineMetrics): void {
+  collectDefaultMetrics({ register: metrics.registry, prefix: "spool_" });
 }
