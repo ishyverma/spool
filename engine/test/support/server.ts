@@ -5,6 +5,7 @@ import { pino, type Logger } from "pino";
 import type { Sql } from "postgres";
 import type { LlmPrices } from "../../src/domain/llm.js";
 import { createMetrics, type EngineMetrics } from "../../src/observability/metrics.js";
+import type { RunTracer } from "../../src/observability/tracing.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import { startTaskListener } from "../../src/loops/listener.js";
 import { TaskNotifier } from "../../src/services/notifier.js";
@@ -18,6 +19,7 @@ export interface TestServerOptions {
   readonly logger?: Logger;
   readonly admission?: AdmissionControl;
   readonly metrics?: EngineMetrics;
+  readonly tracer?: RunTracer;
   readonly leaseMs?: number;
   /** How often a worker stream with free slots polls for tasks; short by default in tests. */
   readonly pollIntervalMs?: number;
@@ -67,6 +69,7 @@ export async function startTestServer(
     admission:
       options.admission ?? new AdmissionControl({ maxQueueDepth: 1_000_000, retryAfterSeconds: 1 }),
     metrics: options.metrics ?? createMetrics(),
+    ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
     leaseMs: options.leaseMs ?? 30_000,
     pollIntervalMs: options.pollIntervalMs ?? 10,
     retry: options.retry ?? { baseMs: 10, capMs: 100 },

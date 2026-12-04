@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import postgres from "postgres";
 import type { Config } from "./config.js";
@@ -8,6 +9,7 @@ import { startWaker } from "./loops/waker.js";
 import { TaskNotifier } from "./services/notifier.js";
 import { Wakeups } from "./services/wakeups.js";
 import { collectProcessMetrics, createMetrics } from "./observability/metrics.js";
+import { createOtlpRunTracer } from "./observability/tracing.js";
 import { AdmissionControl } from "./services/admission.js";
 import { applyMigrations } from "./store/migrate.js";
 import { startServer } from "./transport/server.js";
@@ -34,8 +36,21 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
   collectProcessMetrics(metrics);
   const stopping = new AbortController();
 
+  // One per process: a random id tells engine replicas apart in the traces.
+  const tracer =
+    config.otlpTracesUrl === undefined
+      ? undefined
+      : createOtlpRunTracer(config.otlpTracesUrl, randomUUID());
+  const withTracer = tracer === undefined ? {} : { tracer };
+
   // Started in order and stopped in reverse; whatever started before a failure is stopped.
-  const stops: (() => Promise<void>)[] = [async () => sql.end()];
+  // The tracer stops last, so spans written while everything else drains are exported.
+  const stops: (() => Promise<void>)[] = [
+    async () => {
+      await tracer?.shutdown();
+    },
+    async () => sql.end(),
+  ];
   const stopAll = async () => {
     for (const stop of stops.toReversed()) await stop();
   };
@@ -63,6 +78,7 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
       intervalMs: config.reaperIntervalMs,
       maxLeaseExpiries: config.maxLeaseExpiries,
       metrics,
+      ...withTracer,
       logger,
       onClaimable: () => {
         notifier.claimableAnywhere();
@@ -86,6 +102,7 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
       logger,
       admission,
       metrics,
+      ...withTracer,
       wakeups,
       notifier,
       stopping: stopping.signal,

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 import { create } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { Code } from "@connectrpc/connect";
@@ -128,6 +129,58 @@ describe("engine process", () => {
       engine.child.kill("SIGKILL");
       await blocker.end();
     }
+  });
+
+  it("exports a run's trace over OTLP/HTTP, flushing what is buffered when it stops", async () => {
+    const bodies: { path: string | undefined; type: string | undefined; body: string }[] = [];
+    const collector = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => (body += chunk));
+      request.on("end", () => {
+        bodies.push({ path: request.url, type: request.headers["content-type"], body });
+        response.writeHead(200, { "content-type": "application/json" }).end("{}");
+      });
+    });
+    await new Promise<void>((resolve) => collector.listen(0, "127.0.0.1", resolve));
+    const address = collector.address();
+    if (address === null || typeof address === "string") throw new Error("no collector port");
+    const engine = spawnEngine({
+      ...env(),
+      SPOOL_OTLP_TRACES_URL: `http://127.0.0.1:${String(address.port)}/v1/traces`,
+    });
+    const url = await engine.listening();
+    const queue = `q-${randomUUID()}`;
+    const worker = new StreamWorker(transport(url), {
+      workerId: "traced-worker",
+      queue,
+      workflows: ["w"],
+      pull: 1,
+    });
+    let runId: string;
+    try {
+      ({ runId } = await runClient(url).triggerRun({ tenantId: "t", workflow: "w", queue, input }));
+      const task = await worker.next("task");
+      await worker.report({ taskId: task.taskId, attempt: 1, seq: 0, name: "plan", output: 1 });
+      expect((await worker.complete({ taskId: task.taskId, attempt: 1, output: 1 })).case).toBe(
+        "ack",
+      );
+    } finally {
+      await worker.disconnect();
+      // Spans are exported in batches every few seconds; stopping must flush them.
+      engine.child.kill("SIGTERM");
+    }
+    expect(await engine.exited).toBe(0);
+    collector.close();
+
+    const traceId = runId.replaceAll("-", "");
+    const exported = bodies.filter((b) => b.body.includes(traceId));
+    expect(exported.length).toBeGreaterThan(0);
+    expect(exported[0]).toMatchObject({ path: "/v1/traces", type: "application/json" });
+    const text = exported.map((b) => b.body).join("");
+    expect(text).toContain('"name":"step plan"');
+    expect(text).toContain('"name":"run w"');
+    expect(text).toContain("spool-engine");
   });
 
   it("gives a crashed worker's run to another worker within the lease plus one second", async () => {

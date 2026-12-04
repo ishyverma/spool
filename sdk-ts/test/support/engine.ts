@@ -4,6 +4,7 @@ import { runClient, startTestServer, transport } from "../../../engine/test/supp
 import { json } from "../../../engine/test/support/stream-worker.js";
 import type { LlmPrices } from "../../../engine/src/domain/llm.js";
 import type { EngineMetrics } from "../../../engine/src/observability/metrics.js";
+import type { RunTracer } from "../../../engine/src/observability/tracing.js";
 import type { RunningServer } from "../../../engine/src/transport/server.js";
 import type { Logger } from "../../src/logger.js";
 import { Worker, type WorkerOptions } from "../../src/worker.js";
@@ -23,6 +24,7 @@ export class TestEngine {
     readonly idleTimeoutMs: number | undefined,
     readonly llmPrices: LlmPrices,
     readonly metrics: EngineMetrics | undefined,
+    readonly tracer: RunTracer | undefined,
   ) {}
 
   /** `drainTimeoutMs`: how long a stop waits for requests in progress before cutting them. */
@@ -35,6 +37,7 @@ export class TestEngine {
       llmPrices?: LlmPrices;
       /** Counted into by the engine; one per engine unless given. */
       metrics?: EngineMetrics;
+      tracer?: RunTracer;
     } = {},
   ): Promise<TestEngine> {
     const engine = new TestEngine(
@@ -44,6 +47,7 @@ export class TestEngine {
       options.idleTimeoutMs,
       options.llmPrices ?? new Map(),
       options.metrics,
+      options.tracer,
     );
     await engine.restart();
     return engine;
@@ -74,6 +78,7 @@ export class TestEngine {
       ...(this.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: this.idleTimeoutMs }),
       llmPrices: this.llmPrices,
       ...(this.metrics === undefined ? {} : { metrics: this.metrics }),
+      ...(this.tracer === undefined ? {} : { tracer: this.tracer }),
     });
     this.#port = Number(new URL(this.#server.url).port);
   }

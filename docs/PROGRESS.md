@@ -76,9 +76,11 @@
 
 - M8 step 1a: Prometheus metrics (D107). `GET /metrics` on the API port serves the PRD's metrics: queue depth by queue, schedule lag (run_after to claim, on the database clock), claim duration, step duration by workflow and step, retries by reason, alongside the existing fencing, lease, failure and LLM counters and Node's process metrics. Proven by a real worker's run with one retry (each recorded step counted once, the retry once, two claims' lag; no tenant or payload in the output), the gauge per queue resetting when a queue empties, and the reaper counting its releases as retries; removing the route, the lag, the retry counts or the step durations each fails a test.
 
+- M8 step 1b: OpenTelemetry traces (D108). With `SPOOL_OTLP_TRACES_URL` set, each run is one trace whose id is the run id, with a root span for the run and a span per recorded step (model, tokens and cost for ctx.llm) and per failed attempt (error status and exception), written after each commit by whichever engine records it. Proven by unit tests on an in-memory exporter (one trace and parent across two engine processes, times, attributes), a real worker's run with a retry (root, two recorded steps and the failed attempt in one trace), and the built engine exporting OTLP/JSON to a local collector and flushing it on SIGTERM; forcing random root ids, dropping any of the three span writes, or skipping the flush each fails a test.
+
 ## Next
 
-- M8 step 1b: OpenTelemetry traces, one trace per run and a span per step. Then 1c: Prometheus and Grafana in Compose with a committed dashboard; then the run query API with cancel and replay (F14), the dashboard (F15, F16), and the Python SDK.
+- M8 step 1c: Prometheus and Grafana in Compose with a committed dashboard; then the run query API with cancel and replay (F14), the dashboard (F15, F16), and the Python SDK.
 
 ## Not verified
 
@@ -99,6 +101,7 @@
 - Tasks claimed for a worker whose connection drops at that moment are not delivered; their leases expire after 30 s.
 - A claim ships whole journals: up to 1,000 steps of up to 256 KiB each per run (D53). Large journals are not bounded per response yet.
 - `/metrics` needs no API key (D107): an engine port reachable from outside also shows its metrics, which name queues, workflows, step names and models.
+- Traces have no spans for sleeps, event waits or rate-limit waits, and a run in progress has no root span until it ends (D108).
 - `spool_step_duration_seconds` is labelled by step name: a workflow that names steps from data (`search-${i}`) adds a series per name.
 - Any API key holder can complete any task by presenting its owner and attempt (D14 single key).
 - Postgres restarts are simulated by killing connections, not by restarting the server process.

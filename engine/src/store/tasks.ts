@@ -397,6 +397,8 @@ export interface LeaseToken {
 
 export interface DeletedTask {
   readonly runId: string;
+  readonly tenantId: string;
+  readonly workflow: string;
   readonly queue: string;
   readonly concurrencyKey: string | null;
 }
@@ -423,7 +425,8 @@ export async function deleteLeasedTask(
       AND lease_owner = ${lease.owner}
       AND attempt = ${lease.attempt}
       AND lease_expires_at > now()
-    RETURNING run_id AS "runId", queue, concurrency_key AS "concurrencyKey"`;
+    RETURNING run_id AS "runId", tenant_id AS "tenantId", workflow, queue,
+              concurrency_key AS "concurrencyKey"`;
   return row;
 }
 

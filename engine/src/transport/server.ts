@@ -5,6 +5,7 @@ import { connectNodeAdapter } from "@connectrpc/connect-node";
 import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import type { EngineMetrics } from "../observability/metrics.js";
+import type { RunTracer } from "../observability/tracing.js";
 import type { AdmissionControl } from "../services/admission.js";
 import { requireApiKey } from "./auth.js";
 import { errorBoundary } from "./errors.js";
@@ -31,6 +32,8 @@ export interface ServerOptions {
   readonly logger: Logger;
   readonly admission: AdmissionControl;
   readonly metrics: EngineMetrics;
+  /** Writes runs and steps as traces; none when tracing is off. */
+  readonly tracer?: RunTracer;
   readonly apiKey: string;
   /** How long a worker's claim holds a task. */
   readonly leaseMs: number;
@@ -98,6 +101,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       registerWorkerService(router, {
         sql: options.sql,
         metrics: options.metrics,
+        ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
         logger: options.logger,
         leaseMs: options.leaseMs,
         pollIntervalMs: options.pollIntervalMs,
