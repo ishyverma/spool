@@ -16,6 +16,7 @@ import {
   TooManyStreamsError,
 } from "../domain/errors.js";
 import type { EngineMetrics } from "../observability/metrics.js";
+import type { RunTracer } from "../observability/tracing.js";
 import { TenantTurns, type TaskAssignment } from "../services/claim-tasks.js";
 import { GroupCommit } from "../services/group-commit.js";
 import type { TaskNotifier } from "../services/notifier.js";
@@ -134,6 +135,8 @@ const heartbeatSchema = z.object({
 export interface WorkerServiceDeps {
   readonly sql: Sql;
   readonly metrics: EngineMetrics;
+  /** Writes runs and steps as traces; none when tracing is off. */
+  readonly tracer?: RunTracer;
   readonly logger: Logger;
   readonly leaseMs: number;
   readonly pollIntervalMs: number;

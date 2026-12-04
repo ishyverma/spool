@@ -4,6 +4,7 @@ import type { Sql } from "postgres";
 import { DatabaseUnavailableError, InvalidArgumentError } from "../domain/errors.js";
 import type { JsonValue } from "../domain/json.js";
 import type { EngineMetrics } from "../observability/metrics.js";
+import type { RunTracer } from "../observability/tracing.js";
 import { isDatabaseUnavailable } from "../store/errors.js";
 import { MAX_CLAIM_BATCH, renewLeases } from "../store/tasks.js";
 import {
@@ -36,6 +37,8 @@ export interface WorkerIdentity {
 export interface WorkerSessionDeps {
   readonly sql: Sql;
   readonly metrics: EngineMetrics;
+  /** Writes runs and steps as traces; none when tracing is off. */
+  readonly tracer?: RunTracer;
   readonly logger: Logger;
   readonly leaseMs: number;
   /** How often to look for work while the worker has free slots and none was found. */

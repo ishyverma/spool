@@ -167,6 +167,7 @@ The interrupted step runs again: execution is at least once. Its side effect, a 
 | `SPOOL_MAX_WORKER_STREAMS`  | `1000`         | Worker streams one engine serves at once; more are refused with `TOO_MANY_STREAMS` and the SDK reconnects later                                           |
 | `SPOOL_LLM_PRICES`          | `{}`           | Prices for `ctx.llm` steps, USD per million tokens: `{"claude-sonnet-5-5":{"input":3,"output":15}}`. A model without a price is recorded with no cost     |
 | `SPOOL_LOG_LEVEL`           | `info`         | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                                                                                      |
+| `SPOOL_OTLP_TRACES_URL`     | unset          | Send one trace per run, a span per step attempt, over OTLP/HTTP (Jaeger or Tempo, e.g. `http://localhost:4318/v1/traces`); unset, nothing is traced       |
 
 The engine applies database migrations on start and stops gracefully on `SIGTERM` or `SIGINT`. If the database is unreachable, calls fail with `UNAVAILABLE` (HTTP 503); retry them with the same idempotency key.
 

@@ -36,6 +36,7 @@ describe("loadConfig", () => {
       llmPrices: new Map(),
       groupCommit: { maxBatch: 100, maxFlushes: 4 },
       logLevel: "info",
+      otlpTracesUrl: undefined,
     });
   });
 
@@ -60,6 +61,7 @@ describe("loadConfig", () => {
       SPOOL_GROUP_COMMIT_MAX_BATCH: "50",
       SPOOL_GROUP_COMMIT_FLUSHES: "2",
       SPOOL_LOG_LEVEL: "debug",
+      SPOOL_OTLP_TRACES_URL: "http://jaeger:4318/v1/traces",
     });
 
     expect(config).toMatchObject({
@@ -79,6 +81,7 @@ describe("loadConfig", () => {
       llmPrices: new Map([["claude-sonnet-5-5", { input: 3, output: 15 }]]),
       groupCommit: { maxBatch: 50, maxFlushes: 2 },
       logLevel: "debug",
+      otlpTracesUrl: "http://jaeger:4318/v1/traces",
     });
   });
 
@@ -139,6 +142,8 @@ describe("loadConfig", () => {
     ["SPOOL_LLM_PRICES", { SPOOL_LLM_PRICES: '{"m":{"input":-1,"output":1}}' }],
     ["SPOOL_LLM_PRICES", { SPOOL_LLM_PRICES: '{"m":{"input":1}}' }],
     ["SPOOL_LLM_PRICES", { SPOOL_LLM_PRICES: '{"m":{"input":1,"output":1001}}' }],
+    ["SPOOL_OTLP_TRACES_URL", { SPOOL_OTLP_TRACES_URL: "jaeger:4318" }],
+    ["SPOOL_OTLP_TRACES_URL", { SPOOL_OTLP_TRACES_URL: "ftp://jaeger/v1/traces" }],
   ])("refuses to start on a bad %s", (variable, overrides) => {
     const error = loadFailure({ ...valid, ...overrides });
 

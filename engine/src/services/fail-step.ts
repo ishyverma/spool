@@ -3,6 +3,7 @@ import { InvalidArgumentError, LeaseLostError } from "../domain/errors.js";
 import { MAX_STEPS_PER_RUN } from "../domain/journal.js";
 import { decideAfterStepFailure, type RetryPolicy } from "../domain/retry.js";
 import type { EngineMetrics } from "../observability/metrics.js";
+import type { RunTracer } from "../observability/tracing.js";
 import { failRun } from "../store/runs.js";
 import { insertStepAttempt, journalPosition, type StepError } from "../store/steps.js";
 import { deleteTask, lockLeasedTask, rescheduleTask } from "../store/tasks.js";
@@ -25,6 +26,8 @@ export interface FailStepCommand {
 export interface FailStepDeps {
   readonly sql: Sql;
   readonly metrics: EngineMetrics;
+  /** Writes runs and steps as traces; none when tracing is off. */
+  readonly tracer?: RunTracer;
   readonly retry: RetryPolicy;
   /** Injected so tests can fix the jitter. */
   readonly random?: () => number;
@@ -56,6 +59,7 @@ export async function failStep(
   let outcome: FailStepOutcome;
   // Set inside the transaction; used only once it has committed.
   let keyedQueue: string | undefined;
+  let traced: { runId: string; tenantId: string; workflow: string; failure: number } | undefined;
   try {
     outcome = await withTransaction(deps.sql, async (tx): Promise<FailStepOutcome> => {
       const locked = await lockLeasedTask(tx, {
@@ -76,6 +80,7 @@ export async function failStep(
       }
 
       const failures = locked.stepFailures + 1;
+      traced = { runId, tenantId: locked.tenantId, workflow: locked.workflow, failure: failures };
       await insertStepAttempt(tx, {
         runId,
         seq: command.seq,
@@ -114,5 +119,24 @@ export async function failStep(
   deps.metrics.stepFailures.inc();
   if (outcome.kind === "failed") deps.metrics.runsFailed.inc({ reason: outcome.reason });
   else deps.metrics.retries.inc({ reason: "step_error" });
+  if (traced !== undefined) {
+    deps.tracer?.stepFailed({
+      ...traced,
+      seq: command.seq,
+      name: command.name,
+      durationMs: command.durationMs,
+      error: command.error,
+      outcome: outcome.kind === "retry" ? "retry" : "run_failed",
+    });
+    if (outcome.kind === "failed") {
+      deps.tracer?.runEnded({
+        runId: traced.runId,
+        workflow: traced.workflow,
+        tenantId: traced.tenantId,
+        status: "failed",
+        reason: outcome.reason,
+      });
+    }
+  }
   return outcome;
 }

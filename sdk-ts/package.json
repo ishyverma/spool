@@ -21,6 +21,8 @@
     "@spool/proto": "workspace:*"
   },
   "devDependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/sdk-trace": "3.1.2",
     "fast-check": "4.11.0",
     "pino": "10.4.0"
   }

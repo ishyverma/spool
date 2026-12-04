@@ -4,6 +4,7 @@ import { classifyStepReport, MAX_STEPS_PER_RUN } from "../domain/journal.js";
 import type { JsonValue } from "../domain/json.js";
 import { llmCostUsd, type LlmPrices, type LlmUsage } from "../domain/llm.js";
 import type { EngineMetrics } from "../observability/metrics.js";
+import type { RunTracer } from "../observability/tracing.js";
 import { markRunsRunning } from "../store/runs.js";
 import { insertSteps, journalPositions, type LlmRecord, type NewStep } from "../store/steps.js";
 import { lockLeasedTasks, renewAfterReports } from "../store/tasks.js";
@@ -26,6 +27,8 @@ export interface ReportStepCommand {
 export interface ReportStepDeps {
   readonly sql: Sql;
   readonly metrics: EngineMetrics;
+  /** Writes runs and steps as traces; none when tracing is off. */
+  readonly tracer?: RunTracer;
   /** A report also renews the lease by this much. */
   readonly leaseMs: number;
   /** Prices ctx.llm steps. */
@@ -56,8 +59,10 @@ export async function reportSteps(
   const llms: (LlmRecord | undefined)[] = commands.map((c) =>
     c.llm === undefined ? undefined : { ...c.llm, costUsd: llmCostUsd(deps.llmPrices, c.llm) },
   );
-  // Each report's workflow, from its lease, for the step duration metric.
-  const workflows: (string | undefined)[] = commands.map(() => undefined);
+  // Each report's run, from its lease, for the step duration metric and its span.
+  const runs: ({ runId: string; tenantId: string; workflow: string } | undefined)[] = commands.map(
+    () => undefined,
+  );
   const outcomes = await withTransaction(deps.sql, async (tx): Promise<ReportOutcome[]> => {
     const locked = await lockLeasedTasks(
       tx,
@@ -66,7 +71,7 @@ export async function reportSteps(
     const held = commands.flatMap((command, index) => {
       const lease = locked.get(command.taskId);
       if (lease === undefined) return [];
-      workflows[index] = lease.workflow;
+      runs[index] = { runId: lease.runId, tenantId: lease.tenantId, workflow: lease.workflow };
       return [{ index, command, runId: lease.runId }];
     });
     const positions = await journalPositions(
@@ -141,14 +146,21 @@ export async function reportSteps(
       deps.metrics.fencedCompletions.inc();
     if (!outcome.ok || !outcome.value.recorded) continue;
     const command = commands[index];
-    const workflow = workflows[index];
-    if (command !== undefined && workflow !== undefined) {
+    const run = runs[index];
+    const llm = llms[index];
+    if (command !== undefined && run !== undefined) {
       deps.metrics.stepDuration.observe(
-        { workflow, step: command.name },
+        { workflow: run.workflow, step: command.name },
         command.durationMs / 1000,
       );
+      deps.tracer?.stepRecorded({
+        ...run,
+        seq: command.seq,
+        name: command.name,
+        durationMs: command.durationMs,
+        ...(llm === undefined ? {} : { llm }),
+      });
     }
-    const llm = llms[index];
     if (llm !== undefined) countLlmUsage(deps.metrics, llm);
   }
   return outcomes;

@@ -1,5 +1,6 @@
 import type { Logger } from "pino";
 import type { EngineMetrics } from "../observability/metrics.js";
+import type { RunTracer } from "../observability/tracing.js";
 import { isDatabaseUnavailable } from "../store/errors.js";
 import { failExhaustedLeases, MAX_CLAIM_BATCH, releaseExpiredLeases } from "../store/tasks.js";
 import type { Queryable } from "../store/transaction.js";
@@ -17,6 +18,8 @@ export interface ReaperOptions {
   readonly onClaimable?: () => void;
   readonly intervalMs: number;
   readonly metrics: EngineMetrics;
+  /** Writes runs and steps as traces; none when tracing is off. */
+  readonly tracer?: RunTracer;
   readonly logger: Logger;
   /** Leases released per statement; defaults to the claim batch cap. */
   readonly batchSize?: number;
@@ -53,6 +56,9 @@ export function startReaper(options: ReaperOptions): Reaper {
       const runIds = await failExhaustedLeases(sql, batchSize, maxLeaseExpiries);
       failed += runIds.length;
       metrics.runsFailed.inc({ reason: "lease_expired" }, runIds.length);
+      for (const runId of runIds) {
+        options.tracer?.runEnded({ runId, status: "failed", reason: "lease_expired" });
+      }
       if (runIds.length < batchSize) break;
     }
     // A run that keeps killing its workers needs an operator: a warning, with the count.

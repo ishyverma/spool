@@ -2,6 +2,7 @@ import type { Sql } from "postgres";
 import { LeaseLostError } from "../domain/errors.js";
 import type { JsonValue } from "../domain/json.js";
 import type { EngineMetrics } from "../observability/metrics.js";
+import type { RunTracer } from "../observability/tracing.js";
 import { succeedRun } from "../store/runs.js";
 import { deleteLeasedTask } from "../store/tasks.js";
 import { withTransaction } from "../store/transaction.js";
@@ -17,6 +18,8 @@ export interface CompleteTaskCommand {
 export interface CompleteTaskDeps {
   readonly sql: Sql;
   readonly metrics: EngineMetrics;
+  /** Writes runs and steps as traces; none when tracing is off. */
+  readonly tracer?: RunTracer;
   /**
    * Told the run's queue after the commit when the lease this ended had a concurrency key,
    * so a stream waiting on that key's limit hears that a slot came free (D103).
@@ -51,6 +54,12 @@ export async function completeTask(
       return task;
     });
     if (deleted.concurrencyKey !== null) deps.slotFreed?.(deleted.queue);
+    deps.tracer?.runEnded({
+      runId: deleted.runId,
+      workflow: deleted.workflow,
+      tenantId: deleted.tenantId,
+      status: "succeeded",
+    });
     return { runId: deleted.runId };
   } catch (error) {
     if (error instanceof LeaseLostError) deps.metrics.fencedCompletions.inc();

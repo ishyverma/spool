@@ -73,6 +73,11 @@ const environment = z.object({
   /** Prices for ctx.llm steps by model; a model without one is recorded with no cost. */
   SPOOL_LLM_PRICES: llmPrices,
   SPOOL_LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).prefault("info"),
+  /**
+   * Where to send traces, one per run (OTLP over HTTP, such as Jaeger's or Tempo's
+   * http://host:4318/v1/traces). Unset, nothing is traced.
+   */
+  SPOOL_OTLP_TRACES_URL: z.url({ protocol: /^https?$/ }).optional(),
 });
 
 export interface Config {
@@ -96,6 +101,8 @@ export interface Config {
   readonly llmPrices: LlmPrices;
   readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
   readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
+  /** OTLP/HTTP traces endpoint; undefined turns tracing off. */
+  readonly otlpTracesUrl: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -151,5 +158,6 @@ export function loadConfig(env: Environment): Config {
       maxFlushes: values.SPOOL_GROUP_COMMIT_FLUSHES,
     },
     logLevel: values.SPOOL_LOG_LEVEL,
+    otlpTracesUrl: values.SPOOL_OTLP_TRACES_URL,
   };
 }
