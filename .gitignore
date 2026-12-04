@@ -1,8 +1,10 @@
 node_modules/
 dist/
 coverage/
-# Next.js build output and its incremental type information.
+# Next.js build output and its incremental type information, and the agent notes
+# `next dev` writes into the app on every start.
 .next/
+dashboard/AGENTS.md
 *.tsbuildinfo
 # Python: the SDK's virtualenv and tool caches.
 .venv/
