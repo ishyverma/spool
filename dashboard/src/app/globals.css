@@ -1,0 +1,281 @@
+:root {
+  --bg: #fbfbfa;
+  --panel: #ffffff;
+  --ink: #1d1d1f;
+  --muted: #6e6e73;
+  --line: #e5e5e2;
+  --accent: #2f5bd3;
+  --ok: #1f8a4c;
+  --bad: #c2362b;
+  --warn: #a86a00;
+  --idle: #7a7a80;
+  color-scheme: light dark;
+  font:
+    14px/1.5 ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151517;
+    --panel: #1d1d20;
+    --ink: #ececef;
+    --muted: #9a9aa2;
+    --line: #2e2e33;
+    --accent: #7c9cff;
+    --ok: #4cc584;
+    --bad: #ff6b60;
+    --warn: #e0a33c;
+    --idle: #8e8e96;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+main {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.top {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.top nav {
+  display: flex;
+  gap: 16px;
+}
+
+.brand {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+h1 {
+  font-size: 20px;
+  margin: 0 0 16px;
+}
+
+h2 {
+  font-size: 15px;
+  margin: 24px 0 8px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+th {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+tr:last-child td {
+  border-bottom: 0;
+}
+
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+button {
+  cursor: pointer;
+}
+
+button.danger {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+.status {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid currentColor;
+}
+
+.status-succeeded {
+  color: var(--ok);
+}
+.status-failed {
+  color: var(--bad);
+}
+.status-cancelled {
+  color: var(--idle);
+}
+.status-running,
+.status-queued {
+  color: var(--accent);
+}
+.status-sleeping,
+.status-waiting {
+  color: var(--warn);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px 24px;
+  padding: 16px;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.timeline {
+  padding: 12px 16px;
+}
+
+.lane {
+  display: grid;
+  grid-template-columns: 200px 1fr 90px;
+  align-items: center;
+  gap: 12px;
+  height: 26px;
+}
+
+.track {
+  position: relative;
+  height: 14px;
+  background: var(--bg);
+  border-radius: 4px;
+}
+
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.bar-llm {
+  background: #8a5cd6;
+}
+.bar-sleep,
+.bar-wait_event,
+.bar-rate {
+  background: var(--warn);
+}
+.bar-failed {
+  background: var(--bad);
+}
+
+.step {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.step summary {
+  cursor: pointer;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+
+pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border-radius: 6px;
+  overflow: auto;
+  max-height: 320px;
+  font:
+    12.5px/1.45 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+
+.live {
+  white-space: pre-wrap;
+  border-left: 3px solid #8a5cd6;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.notice {
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border-radius: 6px;
+  border: 1px solid var(--bad);
+  color: var(--bad);
+}

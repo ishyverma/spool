@@ -11,8 +11,9 @@ declare module "vitest" {
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   // Process tests and the kill -9 demo run compiled code (the engine, the SDK, the demo
-  // workers); build every package so they never test stale output.
-  execFileSync("pnpm", ["-r", "run", "build"], {
+  // workers); build every package so they never test stale output. Not the dashboard: no
+  // test runs its build, which CI makes on its own.
+  execFileSync("pnpm", ["-r", "--filter", "!@spool/dashboard", "run", "build"], {
     cwd: fileURLToPath(new URL("../../..", import.meta.url)),
     stdio: "inherit",
   });

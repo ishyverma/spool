@@ -4,5 +4,7 @@ LICENSE
 !/README.md
 engine/drizzle/
 proto/gen/
+.next/
+dashboard/next-env.d.ts
 # Benchmark output is raw data, kept exactly as the harness wrote it.
 bench/results/
