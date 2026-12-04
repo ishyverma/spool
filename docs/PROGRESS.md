@@ -106,6 +106,7 @@
 - Events and waits of one name in one tenant are serialised by a lock; a very hot event name is a throughput limit, not measured.
 - No chaos scenario includes event waits yet.
 - `sdk-ts/test/worker.test.ts` "keep a run that outlasts several leases with its first worker" failed once in three full-suite runs on 2026-12-03 (a 600 ms lease with 400 ms of slack lapsed while the chaos tests loaded the CPU); it passed 6 of 6 alone and in two more full runs. Not yet explained beyond CPU contention; watch it in CI.
+- `agent-realistic` gave its target once in two runs: the other, on a swapping laptop, had 302 trigger requests fail and its runs queue for slots (docs/BENCHMARKS.md). The load generator counts failed triggers but does not record why they failed.
 
 ## Constraints
 
