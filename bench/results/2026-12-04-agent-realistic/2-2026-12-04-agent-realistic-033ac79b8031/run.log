@@ -1,0 +1,2 @@
+08:06:08  384.6 runs/s for a 26.0 s mean run; 12 workers × 1000 slots
+08:07:48  peak 10136 runs running at once (target 10000), enqueue-to-start p50 12.2 ms, p99 100.2 ms; between steps p50 17.1 ms, p99 46.5 ms; every run finished

@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 628" width="720" height="628" role="img" aria-labelledby="chart-title">
+<title id="chart-title">agent-realistic: peak 10136 runs running at once (target 10000), enqueue-to-start p50 12.2 ms, p99 100.2 ms; between steps p50 17.1 ms, p99 46.5 ms; every run finished</title>
+<style>
+svg { --surface:#ffffff; --ink:#191919; --ink2:#666666; --grid:#e7e7e7; --axis:#c2c2c2; --s1:#257de0; --s2:#f47230; }
+@media (prefers-color-scheme: dark) { svg { --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747; --s1:#338ced; --s2:#e76624; } }
+text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12px; fill: var(--ink2); }
+.title, .label { fill: var(--ink); }
+.title { font-size: 14px; font-weight: 600; }
+.tick { font-variant-numeric: tabular-nums; }
+.grid { stroke: var(--grid); stroke-width: 1; }
+.axis { stroke: var(--axis); stroke-width: 1; }
+.ref { stroke: var(--ink2); stroke-width: 1; stroke-dasharray: 4 4; }
+.line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.line.s1 { stroke: var(--s1); } .line.s2 { stroke: var(--s2); }
+.mark { stroke: var(--surface); stroke-width: 2; }
+.mark.s1 { fill: var(--s1); } .mark.s2 { fill: var(--s2); }
+</style>
+<rect width="100%" height="100%" fill="var(--surface)"/>
+<text class="title" x="64" y="26">Achieved throughput (steps/s)</text>
+<line class="grid" x1="64" x2="624" y1="284.0" y2="284.0"/>
+<text class="tick" x="56" y="288.0" text-anchor="end">0</text>
+<line class="grid" x1="64" x2="624" y1="224.0" y2="224.0"/>
+<text class="tick" x="56" y="228.0" text-anchor="end">1k</text>
+<line class="grid" x1="64" x2="624" y1="164.0" y2="164.0"/>
+<text class="tick" x="56" y="168.0" text-anchor="end">2k</text>
+<line class="grid" x1="64" x2="624" y1="104.0" y2="104.0"/>
+<text class="tick" x="56" y="108.0" text-anchor="end">3k</text>
+<line class="grid" x1="64" x2="624" y1="44.0" y2="44.0"/>
+<text class="tick" x="56" y="48.0" text-anchor="end">4k</text>
+<text class="tick" x="64.0" y="302" text-anchor="middle">0</text>
+<text class="tick" x="204.0" y="302" text-anchor="middle">1k</text>
+<text class="tick" x="344.0" y="302" text-anchor="middle">2k</text>
+<text class="tick" x="484.0" y="302" text-anchor="middle">3k</text>
+<text class="tick" x="624.0" y="302" text-anchor="middle">4k</text>
+<line class="axis" x1="64" x2="624" y1="284" y2="284"/>
+<text x="12" y="164" transform="rotate(-90 12 164)" text-anchor="middle">steps / s</text>
+<line class="ref" x1="64.0" y1="284.0" x2="624.0" y2="44.0"/>
+<text x="620.0" y="36.0" text-anchor="end">offered (y = x)</text>
+<polyline class="line s1" points="602.5,144.0"/>
+<circle class="mark s1" cx="602.5" cy="144.0" r="4"/>
+<text class="label" x="612.5" y="148.0">achieved</text>
+<text class="title" x="64" y="330">Enqueue-to-start latency (ms)</text>
+<line class="grid" x1="64" x2="624" y1="588.0" y2="588.0"/>
+<text class="tick" x="56" y="592.0" text-anchor="end">0</text>
+<line class="grid" x1="64" x2="624" y1="508.0" y2="508.0"/>
+<text class="tick" x="56" y="512.0" text-anchor="end">50</text>
+<line class="grid" x1="64" x2="624" y1="428.0" y2="428.0"/>
+<text class="tick" x="56" y="432.0" text-anchor="end">100</text>
+<line class="grid" x1="64" x2="624" y1="348.0" y2="348.0"/>
+<text class="tick" x="56" y="352.0" text-anchor="end">150</text>
+<text class="tick" x="64.0" y="606" text-anchor="middle">0</text>
+<text class="tick" x="204.0" y="606" text-anchor="middle">1k</text>
+<text class="tick" x="344.0" y="606" text-anchor="middle">2k</text>
+<text class="tick" x="484.0" y="606" text-anchor="middle">3k</text>
+<text class="tick" x="624.0" y="606" text-anchor="middle">4k</text>
+<line class="axis" x1="64" x2="624" y1="588" y2="588"/>
+<text x="12" y="468" transform="rotate(-90 12 468)" text-anchor="middle">ms</text>
+<line class="ref" x1="64" x2="624" y1="428.0" y2="428.0"/>
+<text x="68" y="422.0">p99 limit 100 ms</text>
+<polyline class="line s1" points="602.5,568.4"/>
+<circle class="mark s1" cx="602.5" cy="568.4" r="4"/>
+<text class="label" x="612.5" y="572.4">p50</text>
+<polyline class="line s2" points="602.5,427.7"/>
+<rect class="mark s2" x="598.5" y="423.7" width="8" height="8" rx="1"/>
+<text class="label" x="612.5" y="431.7">p99</text>
+<circle class="mark s1" cx="474" cy="326" r="4"/>
+<text x="484" y="330">p50</text>
+<rect class="mark s2" x="530" y="322" width="8" height="8" rx="1"/>
+<text x="544" y="330">p99</text>
+<text x="344" y="620" text-anchor="middle">offered load (steps/s)</text>
+</svg>
