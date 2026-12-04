@@ -1,6 +1,9 @@
 node_modules/
 dist/
 coverage/
+# Next.js build output and its incremental type information.
+.next/
+*.tsbuildinfo
 .env
 .env.*
 *.log

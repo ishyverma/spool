@@ -90,9 +90,11 @@
 
 - M8 step 3b: live ctx.llm tokens (F15, D114). `ctx.llm`'s function gets a `stream`; its text reaches the run's event stream as `token` events on any engine, forwarded only for runs someone watches. Proven by unit tests (chunks under the NOTIFY limit without splitting characters; only watched runs forwarded; malformed payloads dropped; batching, splitting and nothing after the call ends in the SDK), two engines on one database with the viewer on one and the worker on the other (text arrives, a stale attempt's is dropped, the watch is removed when the viewer leaves; fails without the attempt check), and a real `ctx.llm` streaming to a viewer.
 
+- M8 step 3c: the dashboard (F16, D115). Proven by layout unit tests and its engine client against a real engine (list, detail, replay, cancel, errors); checked by hand: pages, 404, the SSE proxy, and a run page in Chrome.
+
 ## Next
 
-- M8 step 3c: the dashboard (Next.js): run list with filters, run timeline with every step's input, output, error and attempts, cancel and replay buttons, live over SSE (F16). Then the Python SDK.
+- M8 step 4: the Python SDK (asyncio), the last part of M8.
 
 ## Not verified
 

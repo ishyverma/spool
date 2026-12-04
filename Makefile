@@ -4,8 +4,10 @@ export SPOOL_PG_PORT DATABASE_URL
 SCENARIO ?= throughput
 
 COMPOSE = docker compose -f deploy/compose.yaml
+# Every package's build but the dashboard's, which only `make dashboard` and CI need.
+BUILD = pnpm -r --filter '!@spool/dashboard' run build
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello cluster observe
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello cluster observe dashboard
 
 install:
 	pnpm install --frozen-lockfile
@@ -54,7 +56,7 @@ chaos:
 # The PRD's long worker-kill run against `make up`'s database: kill -9 a random worker every
 # 2 s, 1,000 times, then check every run against the ledger. About 35 minutes.
 chaos-long:
-	pnpm -r run build
+	$(BUILD)
 	CHAOS_KILL_EVERY_MS=2000 CHAOS_MIN_KILLS=1000 CHAOS_RUNS=60 CHAOS_STEPS=6 \
 	CHAOS_STEP_MIN_MS=100 CHAOS_STEP_MAX_MS=1500 CHAOS_SLEEP_MS=500 pnpm --filter @spool/chaos scenario worker-kill
 	pnpm --filter @spool/chaos scenario zombie
@@ -62,13 +64,13 @@ chaos-long:
 # The M2 demo: a run loses its worker to kill -9 mid-step and resumes on another worker.
 # Needs `make up`; starts its own engine on a free port.
 demo:
-	pnpm -r run build
+	$(BUILD)
 	pnpm --filter @spool/chaos demo
 
 # The example research agent (examples/agent) as a worker for `make dev`'s engine.
 # AGENT_MODEL=claude uses Claude; the default is a free scripted model.
 agent:
-	pnpm -r run build
+	$(BUILD)
 	SPOOL_URL=$${SPOOL_URL:-http://127.0.0.1:7070} pnpm --filter @spool/example-agent start
 
 # Benchmarks (bench/README.md): SCENARIO=throughput, latency, scale-out, soak, fairness,
@@ -76,7 +78,7 @@ agent:
 # drops one database per point. Postgres CPU is sampled from the BENCH_PG_CONTAINER Docker
 # container (default: `make up`'s).
 bench:
-	pnpm -r run build
+	$(BUILD)
 	BENCH_PG_CONTAINER=$${BENCH_PG_CONTAINER:-spool-postgres-1} pnpm --filter @spool/bench bench $(SCENARIO)
 
 # Postgres and the engine in Docker (README quickstart). Needs SPOOL_API_KEY in the environment.
@@ -85,7 +87,7 @@ quickstart:
 
 # The quickstart worker (examples/hello) for the engine on SPOOL_URL (default :7070).
 hello:
-	pnpm -r run build
+	$(BUILD)
 	pnpm --filter @spool/example-hello start
 
 # Three engines behind PgBouncer (ports 7071-7073), sharing make up's Postgres volume.
@@ -97,3 +99,8 @@ cluster:
 # Postgres; add the quickstart or cluster profile for engines in Docker (deploy/README.md).
 observe:
 	$(COMPOSE) --profile observability up -d --wait
+
+# The run dashboard (dashboard/README.md) on http://127.0.0.1:3001, for `make dev`'s engine;
+# SPOOL_URL and SPOOL_API_KEY point it elsewhere.
+dashboard:
+	NEXT_TELEMETRY_DISABLED=1 pnpm --filter @spool/dashboard dev

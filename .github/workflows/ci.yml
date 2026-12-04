@@ -24,5 +24,8 @@ jobs:
       - run: make lint
       - run: make typecheck
       - run: make test
+      - run: pnpm --filter @spool/dashboard build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
       # The quickstart's engine image must keep building.
       - run: docker build -f deploy/Dockerfile -t spool-engine:ci .
