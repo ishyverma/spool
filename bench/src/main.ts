@@ -14,8 +14,9 @@ import {
 } from "./scenarios.js";
 
 /**
- * `make bench SCENARIO=throughput|latency`. Runs against DATABASE_URL's server, creating
- * and dropping one database per point; knobs are BENCH_* variables (see bench/README.md).
+ * `make bench SCENARIO=<scenario>`, one of the names in the usage line below. Runs against
+ * DATABASE_URL's server, creating and dropping one database per point; knobs are BENCH_*
+ * variables (see bench/README.md).
  */
 function number(name: string, fallback: number): number {
   const raw = process.env[name];

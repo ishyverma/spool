@@ -98,7 +98,7 @@
 - Sleeping runs are not counted in the queue depth behind 429s, so many runs waking at once can exceed `SPOOL_MAX_QUEUE_DEPTH` until they drain.
 - A sleep's duration is not checked on replay: changing it in code while a run sleeps does not change when that run wakes.
 - A woken run loses any task priority; none is set yet.
-- Events are kept forever (no retention until M6), and SendEvent has no idempotency key: a webhook delivered twice stores two events, and a run with two waits for that name could take one copy each.
+- Events are kept forever: retention is F19 (P2), which D100 left history partitioning for; SendEvent has no idempotency key: a webhook delivered twice stores two events, and a run with two waits for that name could take one copy each.
 - One event that matches many waits ends them all in one statement, with no batch bound.
 - A wait's step records `started_at` when the wait ended, not when it began.
 - Events and waits of one name in one tenant are serialised by a lock; a very hot event name is a throughput limit, not measured.
