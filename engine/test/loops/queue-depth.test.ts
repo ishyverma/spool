@@ -1,6 +1,7 @@
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startQueueDepthMonitor } from "../../src/loops/queue-depth.js";
+import { createMetrics } from "../../src/observability/metrics.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
 import { waitFor } from "../support/wait.js";
@@ -31,6 +32,7 @@ describe("queue depth monitor", () => {
     const monitor = await startQueueDepthMonitor({
       sql: db.sql,
       admission: control,
+      metrics: createMetrics(),
       intervalMs: 10,
       logger: pino({ level: "silent" }),
     });
@@ -51,6 +53,7 @@ describe("queue depth monitor", () => {
     const monitor = await startQueueDepthMonitor({
       sql: db.sql,
       admission: control,
+      metrics: createMetrics(),
       intervalMs: 3_600_000,
       logger: pino({ level: "silent" }),
     });
@@ -78,6 +81,7 @@ describe("queue depth monitor", () => {
         startQueueDepthMonitor({
           sql: broken.sql,
           admission: admission(),
+          metrics: createMetrics(),
           intervalMs: 10,
           logger: pino({ level: "silent" }),
         }),
@@ -94,6 +98,7 @@ describe("queue depth monitor", () => {
     const monitor = await startQueueDepthMonitor({
       sql: broken.sql,
       admission: control,
+      metrics: createMetrics(),
       intervalMs: 10,
       logger: pino({ level: "warn" }, { write: (line: string) => warnings.push(line) }),
     });
@@ -113,10 +118,40 @@ describe("queue depth monitor", () => {
     }
   });
 
+  it("sets the queue depth gauge per queue, and back to nothing for a queue that emptied", async () => {
+    await db.sql`
+      INSERT INTO tasks (run_id, queue, tenant_id, workflow)
+      SELECT gen_random_uuid(), q, 't', 'w'
+      FROM unnest(ARRAY['emails', 'emails', 'agents']) AS q`;
+    const metrics = createMetrics();
+    const monitor = await startQueueDepthMonitor({
+      sql: db.sql,
+      admission: admission(),
+      metrics,
+      intervalMs: 3_600_000,
+      logger: pino({ level: "silent" }),
+    });
+    const depthByQueue = async () =>
+      Object.fromEntries(
+        (await metrics.queueDepth.get()).values.map((v) => [String(v.labels.queue), v.value]),
+      );
+
+    try {
+      expect(await depthByQueue()).toEqual({ emails: 2, agents: 1 });
+      await db.sql`DELETE FROM tasks WHERE queue = 'agents'`;
+      await monitor.refresh();
+      expect(await depthByQueue()).toEqual({ emails: 2 });
+    } finally {
+      await monitor.stop();
+      await db.sql`DELETE FROM tasks`;
+    }
+  });
+
   it("stops promptly even when the next measurement is an hour away", async () => {
     const monitor = await startQueueDepthMonitor({
       sql: db.sql,
       admission: admission(),
+      metrics: createMetrics(),
       intervalMs: 3_600_000,
       logger: pino({ level: "silent" }),
     });

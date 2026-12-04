@@ -44,6 +44,8 @@ export interface TaskAssignment {
   readonly tenantId: string;
   readonly workflow: string;
   readonly attempt: number;
+  /** How long the task had been due when claimed (schedule lag). */
+  readonly waitedMs: number;
   readonly input: JsonValue;
   /** Steps already recorded, in seq order: the worker replays them instead of running them. */
   readonly journal: readonly JournalEntry[];
@@ -88,6 +90,7 @@ export async function claimTasksForWorker(
       tenantId: task.tenantId,
       workflow: task.workflow,
       attempt: task.attempt,
+      waitedMs: task.waitedMs,
       input,
       journal: journals.get(task.runId) ?? [],
     };

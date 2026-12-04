@@ -113,5 +113,6 @@ export async function failStep(
   // Counted after the commit, so a rolled-back failure is not counted.
   deps.metrics.stepFailures.inc();
   if (outcome.kind === "failed") deps.metrics.runsFailed.inc({ reason: outcome.reason });
+  else deps.metrics.retries.inc({ reason: "step_error" });
   return outcome;
 }

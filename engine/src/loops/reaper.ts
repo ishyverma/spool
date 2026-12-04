@@ -71,6 +71,8 @@ export function startReaper(options: ReaperOptions): Reaper {
       released += ids.length;
       // Counted per committed batch, so a later failure in the sweep loses no count.
       metrics.leaseExpired.inc(ids.length);
+      // Each released task runs again on another worker.
+      metrics.retries.inc({ reason: "lease_expired" }, ids.length);
       if (ids.length < batchSize) break;
     }
     // Ids are not logged: a mass crash would make one huge line. The count says enough.

@@ -7,7 +7,7 @@ import { startTaskListener } from "./loops/listener.js";
 import { startWaker } from "./loops/waker.js";
 import { TaskNotifier } from "./services/notifier.js";
 import { Wakeups } from "./services/wakeups.js";
-import { createMetrics } from "./observability/metrics.js";
+import { collectProcessMetrics, createMetrics } from "./observability/metrics.js";
 import { AdmissionControl } from "./services/admission.js";
 import { applyMigrations } from "./store/migrate.js";
 import { startServer } from "./transport/server.js";
@@ -31,6 +31,7 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
   });
   const admission = new AdmissionControl(config);
   const metrics = createMetrics();
+  collectProcessMetrics(metrics);
   const stopping = new AbortController();
 
   // Started in order and stopped in reverse; whatever started before a failure is stopped.
@@ -42,6 +43,7 @@ export async function startEngine(config: Config, logger: Logger): Promise<Engin
     const monitor = await startQueueDepthMonitor({
       sql,
       admission,
+      metrics,
       intervalMs: QUEUE_DEPTH_INTERVAL_MS,
       logger,
     });

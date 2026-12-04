@@ -6,6 +6,7 @@ import { Code } from "@connectrpc/connect";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startQueueDepthMonitor, type QueueDepthMonitor } from "../../src/loops/queue-depth.js";
+import { createMetrics } from "../../src/observability/metrics.js";
 import { AdmissionControl } from "../../src/services/admission.js";
 import type { RunningServer } from "../../src/transport/server.js";
 import { createTestDatabase, type TestDatabase } from "../support/database.js";
@@ -28,7 +29,13 @@ beforeAll(async () => {
     retryAfterSeconds: RETRY_AFTER,
   });
   // An hour between automatic refreshes: each test refreshes when it needs to.
-  monitor = await startQueueDepthMonitor({ sql: db.sql, admission, intervalMs: 3_600_000, logger });
+  monitor = await startQueueDepthMonitor({
+    sql: db.sql,
+    admission,
+    metrics: createMetrics(),
+    intervalMs: 3_600_000,
+    logger,
+  });
   server = await startTestServer(db, { logger, admission });
 });
 

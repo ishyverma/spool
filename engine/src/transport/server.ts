@@ -118,11 +118,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     jsonOptions: { alwaysEmitImplicit: true },
   });
 
+  const serve = withMetricsRoute(handler, options.metrics, options.logger);
   // Neither listens: the front server hands each connection to one of them.
-  const http1 = http.createServer(handler);
+  const http1 = http.createServer(serve);
   http1.setTimeout(idleTimeoutMs);
   const drainHttp1 = trackHttp1Requests(http1);
-  const http2Server = http2.createServer(handler);
+  const http2Server = http2.createServer(serve);
   http2Server.setTimeout(idleTimeoutMs);
 
   // Sockets, not HTTP/2 sessions: on Node 24, destroying a session after close() does
@@ -167,6 +168,34 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         // busy ones after their streams finish.
         http2Server.close();
       }),
+  };
+}
+
+type Handler = ReturnType<typeof connectNodeAdapter>;
+
+/**
+ * Serves `GET /metrics` in the Prometheus text format next to the API, on the same port
+ * and without the API key, as Prometheus scrapers expect (D107). The metrics carry no
+ * tenant ids or payloads: their labels are queues, workflows, step names, models and
+ * reasons. Every other request goes to the API.
+ */
+function withMetricsRoute(handler: Handler, metrics: EngineMetrics, logger: Logger): Handler {
+  return (request, response) => {
+    if (request.url !== "/metrics" || request.method !== "GET") {
+      handler(request, response);
+      return;
+    }
+    metrics.registry.metrics().then(
+      (body) => {
+        response.writeHead(200, { "content-type": metrics.registry.contentType });
+        response.end(body);
+      },
+      (error: unknown) => {
+        logger.error({ err: error }, "metrics collection failed");
+        response.writeHead(500, { "content-type": "text/plain" });
+        response.end("metrics collection failed\n");
+      },
+    );
   };
 }
 
