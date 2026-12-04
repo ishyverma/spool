@@ -1,97 +1,157 @@
+import { ChartColumn, ChartPie, CircleCheck, CircleX, Clock, ListTree, Loader } from "lucide-react";
 import Link from "next/link";
-import { engineConfig, listRuns, RUN_STATUSES, type RunStatus } from "@/lib/spool";
-import { StatusBadge } from "@/components/status-badge";
+import { ActivityChart, StatusDonut, Ticks } from "@/components/charts";
+import { RunsTable } from "@/components/runs-table";
+import { Topbar } from "@/components/topbar";
+import { summarize } from "@/lib/overview";
+import { engineConfig, listRuns } from "@/lib/spool";
 
 export const dynamic = "force-dynamic";
 
-type Search = Promise<Record<string, string | string[] | undefined>>;
+/** The engine returns at most this many runs a page; the overview describes that sample. */
+const SAMPLE = 200;
+const ICON = { size: 16, strokeWidth: 1.5, nonScalingStroke: true } as const;
 
-function one(value: string | string[] | undefined): string | undefined {
-  const text = Array.isArray(value) ? value[0] : value;
-  return text === undefined || text === "" ? undefined : text;
+const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
+
+function greeting(hour: number): string {
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
 }
 
-function isStatus(value: string | undefined): value is RunStatus {
-  return RUN_STATUSES.some((status) => status === value);
-}
+/** How the latest runs are doing: counts, activity over time, and the newest runs. */
+export default async function OverviewPage() {
+  const page = await listRuns(engineConfig(), { pageSize: SAMPLE });
+  const now = Date.now();
+  const overview = summarize(page.runs, now);
+  const { byGroup, total } = overview;
+  const share = (n: number) => (total === 0 ? 0 : Math.round((n / total) * 14));
+  const sample =
+    page.nextPageToken === undefined ? "all runs" : `the latest ${String(SAMPLE)} runs`;
 
-/** Runs newest first (F16), filtered by tenant, workflow and status, a page at a time. */
-export default async function RunsPage({ searchParams }: { readonly searchParams: Search }) {
-  const search = await searchParams;
-  const tenantId = one(search.tenant);
-  const workflow = one(search.workflow);
-  const status = one(search.status);
-  const pageToken = one(search.after);
-  const page = await listRuns(engineConfig(), {
-    ...(tenantId === undefined ? {} : { tenantId }),
-    ...(workflow === undefined ? {} : { workflow }),
-    ...(isStatus(status) ? { status } : {}),
-    ...(pageToken === undefined ? {} : { pageToken }),
-    pageSize: 50,
-  });
-  const next = new URLSearchParams({
-    ...(tenantId === undefined ? {} : { tenant: tenantId }),
-    ...(workflow === undefined ? {} : { workflow }),
-    ...(status === undefined ? {} : { status }),
-    ...(page.nextPageToken === undefined ? {} : { after: page.nextPageToken }),
-  });
+  const stats = [
+    {
+      label: "Runs",
+      value: total,
+      note: `${count(overview.workflows, "workflow", "workflows")} · ${count(overview.tenants, "tenant", "tenants")}`,
+      icon: <ListTree {...ICON} />,
+      on: 14,
+    },
+    {
+      label: "Succeeded",
+      value: byGroup.succeeded,
+      note: "finished and recorded",
+      icon: <CircleCheck {...ICON} />,
+      on: share(byGroup.succeeded),
+    },
+    {
+      label: "In flight",
+      value: byGroup.active,
+      note: "queued, running or parked",
+      icon: <Loader {...ICON} />,
+      on: share(byGroup.active),
+    },
+    {
+      label: "Failed",
+      value: byGroup.failed,
+      note: `${String(byGroup.cancelled)} cancelled`,
+      icon: <CircleX {...ICON} />,
+      on: share(byGroup.failed),
+      accent: byGroup.failed > 0,
+    },
+  ];
 
   return (
     <>
-      <h1>{status === "failed" ? "Failed runs" : "Runs"}</h1>
-      <form className="filters" method="get">
-        <input name="tenant" placeholder="tenant" defaultValue={tenantId} />
-        <input name="workflow" placeholder="workflow" defaultValue={workflow} />
-        <select name="status" defaultValue={status ?? ""}>
-          <option value="">any status</option>
-          {RUN_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-        <button type="submit">Filter</button>
-      </form>
-      <div className="panel">
-        <table>
-          <thead>
-            <tr>
-              <th>Run</th>
-              <th>Workflow</th>
-              <th>Tenant</th>
-              <th>Status</th>
-              <th>Created</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.runs.map((run) => (
-              <tr key={run.runId}>
-                <td className="mono">
-                  <Link href={`/runs/${run.runId}`}>{run.runId}</Link>
-                </td>
-                <td>{run.workflow}</td>
-                <td>{run.tenantId}</td>
-                <td>
-                  <StatusBadge status={run.status} />
-                </td>
-                <td className="muted">{new Date(run.createdAt).toLocaleString()}</td>
-              </tr>
-            ))}
-            {page.runs.length === 0 && (
-              <tr>
-                <td colSpan={5} className="muted">
-                  No runs match.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <Topbar crumbs={[{ label: "Spool", href: "/" }, { label: "Overview" }]} />
+      <div className="heading">
+        <div>
+          <p className="eyebrow">{greeting(new Date().getHours())}</p>
+          <h1>Here’s how your runs are doing</h1>
+          <p className="subtitle">
+            Every step recorded, every failure kept. Figures cover {sample}.
+          </p>
+        </div>
+        <Link className="button primary" href="/runs">
+          <ListTree {...ICON} /> All runs
+        </Link>
       </div>
-      {page.nextPageToken !== undefined && (
-        <p>
-          <Link href={`/?${next.toString()}`}>Older runs →</Link>
-        </p>
-      )}
+
+      <div className="grid stats">
+        {stats.map((stat) => (
+          <div className={`panel stat${stat.accent === true ? " accent" : ""}`} key={stat.label}>
+            <div className="stat-top">
+              {stat.label}
+              <span className="stat-icon">{stat.icon}</span>
+            </div>
+            <div className="stat-bottom">
+              <div>
+                <div className="stat-value num">{stat.value}</div>
+                <div className="stat-note">{stat.note}</div>
+              </div>
+              <Ticks on={stat.on} />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid split">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h2 className="panel-title">
+                <ChartColumn {...ICON} /> Run activity
+              </h2>
+              <p className="panel-sub">Runs created in the last day, by how they ended.</p>
+            </div>
+            <div className="legend">
+              <span>
+                <span className="dot" style={{ color: "var(--ink)" }} /> Succeeded
+              </span>
+              <span>
+                <span className="dot" style={{ color: "var(--accent)" }} /> Failed
+              </span>
+              <span>
+                <span className="dot" style={{ color: "var(--faint)" }} /> Other
+              </span>
+            </div>
+          </div>
+          <div className="panel-body">
+            <ActivityChart buckets={overview.buckets} spanMs={overview.spanMs} />
+          </div>
+        </section>
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h2 className="panel-title">
+                <ChartPie {...ICON} /> Runs by status
+              </h2>
+              <p className="panel-sub">Where each run stands now.</p>
+            </div>
+          </div>
+          <div className="panel-body">
+            <StatusDonut total={total} byStatus={overview.byStatus} />
+          </div>
+        </section>
+      </div>
+
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h2 className="panel-title">
+              <Clock {...ICON} /> Recent runs
+            </h2>
+            <p className="panel-sub">The newest runs across every tenant and workflow.</p>
+          </div>
+          <Link className="button" href="/runs">
+            View all
+          </Link>
+        </div>
+        <div style={{ paddingTop: 14 }}>
+          <RunsTable runs={page.runs.slice(0, 8)} now={now} />
+        </div>
+      </section>
     </>
   );
 }
