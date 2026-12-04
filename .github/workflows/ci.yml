@@ -19,11 +19,15 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # The Python SDK and its generated code.
+      - uses: astral-sh/setup-uv@v10
       - run: make install
       - run: make check-generated
       - run: make lint
       - run: make typecheck
       - run: make test
+      - run: make py-check
+      - run: cd sdk-py && uv run pytest
       - run: pnpm --filter @spool/dashboard build
         env:
           NEXT_TELEMETRY_DISABLED: "1"

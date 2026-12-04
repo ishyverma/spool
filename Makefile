@@ -7,7 +7,7 @@ COMPOSE = docker compose -f deploy/compose.yaml
 # Every package's build but the dashboard's, which only `make dashboard` and CI need.
 BUILD = pnpm -r --filter '!@spool/dashboard' run build
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello cluster observe dashboard
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello cluster observe dashboard py-check py-test
 
 install:
 	pnpm install --frozen-lockfile
@@ -27,10 +27,21 @@ generate:
 
 proto:
 	pnpm --filter @spool/proto generate
+	cd sdk-py && uv run python -m grpc_tools.protoc -I ../proto --python_out=src \
+		--pyi_out=src --grpc_python_out=src ../proto/spool/v1/*.proto
 
 # Fails when committed generated code differs from what the sources produce.
 check-generated: proto
-	git diff --exit-code -- proto/gen
+	git diff --exit-code -- proto/gen sdk-py/src/spool/v1
+
+# The Python SDK (sdk-py/README.md): lint and strict types, then its tests against the
+# built engine and Postgres in a container.
+py-check:
+	cd sdk-py && uv run ruff check src tests && uv run ruff format --check src tests && uv run mypy
+
+py-test:
+	$(BUILD)
+	cd sdk-py && uv run pytest
 
 build:
 	pnpm --filter @spool/engine build

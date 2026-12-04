@@ -92,9 +92,11 @@
 
 - M8 step 3c: the dashboard (F16, D115). Proven by layout unit tests and its engine client against a real engine (list, detail, replay, cancel, errors); checked by hand: pages, 404, the SSE proxy, and a run page in Chrome.
 
+- M8 step 4a: the Python SDK's core (D116): `workflow`, `Worker`, `ctx.step`, `ctx.idempotency_key`, `ctx.stopped`, and a `Client` for triggering, inspecting, cancelling and replaying runs. Proven against the built engine and Postgres: steps run once and recorded; retries with one idempotency key; non-retryable failures; a cancelled run stopped before its next step; errors outside a step charged to the next one; non-JSON outputs refused; a graceful stop that lets runs finish; a worker process killed with SIGKILL mid-step, after which another finished the run without re-running recorded steps (the interrupted one ran again with the same key); and a cut connection that cost the run nothing. Removing the resend, the replay or the lease-loss stop each fails a test.
+
 ## Next
 
-- M8 step 4: the Python SDK (asyncio), the last part of M8.
+- M8 step 4b: the Python SDK's `ctx.sleep`, `ctx.wait_for_event`, `ctx.llm` (with live text) and rate limits, as in the TypeScript SDK. Then M8 is done.
 
 ## Not verified
 

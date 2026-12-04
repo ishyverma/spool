@@ -4,6 +4,12 @@ coverage/
 # Next.js build output and its incremental type information.
 .next/
 *.tsbuildinfo
+# Python: the SDK's virtualenv and tool caches.
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
 .env
 .env.*
 *.log
