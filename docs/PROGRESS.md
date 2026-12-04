@@ -98,6 +98,8 @@
 
 - Dashboard redesign (D117): a sidebar, an overview with stat cards, run activity and a status breakdown from the latest runs, a runs page with filters, and a run page with a status pill, fact tiles, a Gantt timeline and expandable steps. Overview figures are unit tested; the pages were checked in Chrome in dark mode against a live engine.
 
+- Fix in both SDKs: a heartbeat that reported a run's lease lost while the run's completion was in flight stopped the run with a false `LEASE_LOST` warning, though the completion had committed: the engine answers a stream's requests concurrently, and the completion is what deleted the task. A run with a request in flight is now left to that request's reply, which is LEASE_LOST if the lease really was lost. Found as a flaky `keepalive.test.ts` under load; proven by a scripted engine in each SDK that answers the heartbeat before the completion, which fails every time without the fix.
+
 ## Next
 
 - M8 is done. M9 per the PRD: the full chaos matrix and a long soak, fixing whatever breaks; then the write-up, demo and v0.2.

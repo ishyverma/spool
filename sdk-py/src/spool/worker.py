@@ -111,6 +111,8 @@ class _ActiveRun:
     attempt: int
     state: RunState = field(default_factory=RunState)
     task: asyncio.Task[None] | None = field(default=None, repr=False)
+    #: Requests for this run awaiting the engine's reply; see _heartbeats.
+    in_flight: int = 0
 
     def stop(self, reason: BaseException) -> None:
         self.state.stop(reason)
@@ -315,7 +317,11 @@ class Worker:
                 continue
             for lost in reply.lost:
                 run = self._runs.get(lost.task_id)
-                if run is not None and run.attempt == lost.attempt:
+                # A run with a request in flight is left to that request's reply. The request
+                # may be what ended the lease, such as a completion the engine committed
+                # before this heartbeat looked; if the lease was really lost, the reply says
+                # so (LEASE_LOST).
+                if run is not None and run.attempt == lost.attempt and run.in_flight == 0:
                     run.stop(LeaseLostError())
 
     def _start_run(self, task: pb.ClaimedTask) -> None:
@@ -356,7 +362,7 @@ class Worker:
         lease = _Lease(task.task_id, task.attempt)
         fields = f"run {task.run_id} (attempt {task.attempt})"
 
-        port = _Port(self, lease, run.state)
+        port = _Port(self, lease, run)
         ctx = Context(
             run_id=task.run_id,
             workflow=task.workflow,
@@ -448,10 +454,11 @@ class _Lease:
 class _Port:
     """A run's line to the engine: each request is resent until acknowledged."""
 
-    def __init__(self, worker: Worker, lease: _Lease, state: RunState) -> None:
+    def __init__(self, worker: Worker, lease: _Lease, run: _ActiveRun) -> None:
         self._worker = worker
         self._lease = lease
-        self._state = state
+        self._run = run
+        self._state = run.state
 
     async def record(self, step: StepResult) -> None:
         await self.deliver(
@@ -554,6 +561,14 @@ class _Port:
             )
 
     async def deliver(self, build: Callable[[int], pb.ConnectRequest]) -> pb.Ack:
+        """Sends until acknowledged, counting the request as in flight meanwhile."""
+        self._run.in_flight += 1
+        try:
+            return await self._send_until_acked(build)
+        finally:
+            self._run.in_flight -= 1
+
+    async def _send_until_acked(self, build: Callable[[int], pb.ConnectRequest]) -> pb.Ack:
         """Sends until acknowledged, resending with backoff across disconnects and
         retryable failures. Raises on a non-retryable failure, or when the run stops."""
         worker = self._worker

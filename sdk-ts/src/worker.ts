@@ -77,6 +77,8 @@ interface ActiveRun {
   readonly taskId: bigint;
   readonly attempt: number;
   readonly controller: AbortController;
+  /** Requests for this run awaiting the engine's reply; see #heartbeat. */
+  inFlight: number;
 }
 
 /** One stream to the engine. Replies are matched to requests by id. */
@@ -368,7 +370,12 @@ export class Worker {
     }
     for (const lost of reply.value.lost) {
       const run = this.#runs.get(lost.taskId);
-      if (run?.attempt === lost.attempt) run.controller.abort(new LeaseLostError());
+      // A run with a request in flight is left to that request's reply. The request may be
+      // what ended the lease, such as a completion the engine committed before this
+      // heartbeat looked; if the lease was really lost, the reply says so (LEASE_LOST).
+      if (run?.attempt === lost.attempt && run.inFlight === 0) {
+        run.controller.abort(new LeaseLostError());
+      }
     }
   }
 
@@ -407,9 +414,10 @@ export class Worker {
       taskId: task.taskId,
       attempt: task.attempt,
       controller: new AbortController(),
+      inFlight: 0,
     };
     this.#runs.set(task.taskId, run);
-    void this.#execute(task, workflow, journal, run.controller, fields).finally(() => {
+    void this.#execute(task, workflow, journal, run, fields).finally(() => {
       if (this.#runs.get(task.taskId) === run) {
         this.#runs.delete(task.taskId);
         this.#releaseSlot();
@@ -424,18 +432,22 @@ export class Worker {
     task: ClaimedTask,
     workflow: Workflow<never>,
     journal: RecordedStep[],
-    controller: AbortController,
+    run: ActiveRun,
     fields: Record<string, unknown>,
   ): Promise<void> {
+    const { controller } = run;
     const { signal } = controller;
+    const deliver = (
+      build: (requestId: bigint) => RequestKind,
+      log: Record<string, unknown>,
+    ): Promise<Ack> => this.#deliver(build, signal, log, run);
     const lease = { taskId: task.taskId, attempt: task.attempt };
     const recordFailure = async (failure: StepFailure) => {
-      await this.#deliver(
+      await deliver(
         (requestId) => ({
           case: "stepFailure",
           value: { requestId, ...lease, ...failure },
         }),
-        signal,
         { ...fields, stepSeq: failure.seq },
       );
     };
@@ -446,7 +458,7 @@ export class Worker {
       signal,
       journal,
       record: async (step) => {
-        await this.#deliver(
+        await deliver(
           (requestId) => ({
             case: "step",
             value: {
@@ -459,7 +471,6 @@ export class Worker {
               ...(step.llm === undefined ? {} : { llm: step.llm }),
             },
           }),
-          signal,
           { ...fields, stepSeq: step.seq },
         );
       },
@@ -471,30 +482,27 @@ export class Worker {
         });
       },
       recordSleep: async (sleep) => {
-        await this.#deliver(
+        await deliver(
           (requestId) => ({
             case: "sleep",
             value: { requestId, ...lease, ...sleep, durationMs: BigInt(sleep.durationMs) },
           }),
-          signal,
           { ...fields, stepSeq: sleep.seq },
         );
       },
       recordThrottle: async (throttle) => {
-        const ack = await this.#deliver(
+        const ack = await deliver(
           (requestId) => ({ case: "throttle", value: { requestId, ...lease, ...throttle } }),
-          signal,
           { ...fields, stepSeq: throttle.seq },
         );
         return Number(ack.waitMs);
       },
       recordWait: async (wait) => {
-        await this.#deliver(
+        await deliver(
           (requestId) => ({
             case: "waitForEvent",
             value: { requestId, ...lease, ...wait, timeoutMs: BigInt(wait.timeoutMs) },
           }),
-          signal,
           { ...fields, stepSeq: wait.seq },
         );
       },
@@ -511,12 +519,11 @@ export class Worker {
       const result = await workflow.run(ctx, input as never);
       const output = toStoredJson(result, "the workflow's output");
       signal.throwIfAborted();
-      await this.#deliver(
+      await deliver(
         (requestId) => ({
           case: "completion",
           value: { requestId, ...lease, output: fromJson(ValueSchema, output) },
         }),
-        signal,
         fields,
       );
       this.#logger.info(fields, "run completed");
@@ -583,12 +590,27 @@ export class Worker {
     }
   }
 
+  /** Sends a request for `run` until it is acknowledged, counting it as in flight meanwhile. */
+  async #deliver(
+    build: (requestId: bigint) => RequestKind,
+    signal: AbortSignal,
+    fields: Record<string, unknown>,
+    run: ActiveRun,
+  ): Promise<Ack> {
+    run.inFlight += 1;
+    try {
+      return await this.#sendUntilAcked(build, signal, fields);
+    } finally {
+      run.inFlight -= 1;
+    }
+  }
+
   /**
    * Sends a request until it is acknowledged, resending with backoff across disconnects and
    * retryable failures, and returns the ack. Throws on a non-retryable failure, or when the
    * run's signal aborts.
    */
-  async #deliver(
+  async #sendUntilAcked(
     build: (requestId: bigint) => RequestKind,
     signal: AbortSignal,
     fields: Record<string, unknown>,
