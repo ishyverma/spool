@@ -5,7 +5,10 @@ import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import { RUN_STATUSES } from "../domain/run-status.js";
+import type { EngineMetrics } from "../observability/metrics.js";
+import type { RunTracer } from "../observability/tracing.js";
 import type { AdmissionControl } from "../services/admission.js";
+import { cancelRun } from "../services/cancel-run.js";
 import { findRuns, getRun, type RunDetail } from "../services/query-runs.js";
 import { MAX_RUNS_PAGE, type RunSummaryRow } from "../store/run-views.js";
 import type { TaskNotifier } from "../services/notifier.js";
@@ -135,6 +138,9 @@ function parseTriggerRun(request: TriggerRunRequest): TriggerRunCommand {
 export interface RunServiceDeps {
   readonly sql: Sql;
   readonly admission: AdmissionControl;
+  readonly metrics: EngineMetrics;
+  /** Writes a cancelled run's root span; none when tracing is off. */
+  readonly tracer?: RunTracer;
   readonly logger: Logger;
   /** Wakes idle worker streams for new runs and resumed waits. */
   readonly notifier: TaskNotifier;
@@ -204,6 +210,21 @@ export function registerRunService(router: ConnectRouter, deps: RunServiceDeps):
     async getRun(request) {
       const { runId } = parseOrThrow(runIdSchema, { runId: request.runId });
       return detail(await getRun(deps.sql, runId));
+    },
+    async cancelRun(request) {
+      const { runId } = parseOrThrow(runIdSchema, { runId: request.runId });
+      const result = await cancelRun(
+        {
+          ...deps,
+          // A freed slot under a concurrency limit can make the run's queue claimable.
+          slotFreed: (queue) => {
+            deps.notifier.claimable(queue);
+          },
+        },
+        runId,
+      );
+      deps.logger.info({ runId, cancelled: result.cancelled, status: result.status }, "cancel");
+      return result;
     },
   });
 }

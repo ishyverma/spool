@@ -504,6 +504,22 @@ export async function deleteTask(tx: Queryable, taskId: string): Promise<void> {
 }
 
 /**
+ * Deletes a run's task, leased or not, and returns its queue and concurrency key; undefined
+ * when the run has none. Waits for a claim, report or completion holding the row.
+ *
+ * Plan: Index Scan on tasks_run_id_unique.
+ */
+export async function deleteRunTask(
+  tx: Queryable,
+  runId: string,
+): Promise<{ readonly queue: string; readonly concurrencyKey: string | null } | undefined> {
+  const [row] = await tx<{ queue: string; concurrencyKey: string | null }[]>`
+    DELETE FROM tasks WHERE run_id = ${runId}
+    RETURNING queue, concurrency_key AS "concurrencyKey"`;
+  return row;
+}
+
+/**
  * Renews every listed lease that `owner` still holds, in one statement, and returns the
  * ids it renewed. An expired lease is not revived: the reaper or another worker may
  * already have it.

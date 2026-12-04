@@ -95,3 +95,8 @@ export async function wakeDueWaits(sql: Queryable, limit: number): Promise<strin
     RETURNING run_id AS "runId"`;
   return rows.map((row) => row.runId);
 }
+
+/** Deletes a run's sleep or event wait, if it has one. Plan: primary-key lookup on waits. */
+export async function deleteRunWait(tx: Queryable, runId: string): Promise<void> {
+  await tx`DELETE FROM waits WHERE run_id = ${runId}`;
+}
