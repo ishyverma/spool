@@ -125,3 +125,27 @@ describe("RunService.ListRuns", () => {
     expect(error.code).toBe(Code.InvalidArgument);
   });
 });
+
+describe("RunService.CancelRun", () => {
+  it("cancels over HTTP JSON, then reports the run as cancelled and already so", async () => {
+    const { runId } = await runClient(server.url).triggerRun({
+      tenantId: `t-${randomUUID()}`,
+      workflow: "w",
+      input,
+    });
+
+    const first = await call("CancelRun", { runId });
+    const again = await call("CancelRun", { runId });
+    const run = await call("GetRun", { runId });
+
+    expect(first).toEqual({ status: 200, json: { cancelled: true, status: "cancelled" } });
+    expect(again).toEqual({ status: 200, json: { cancelled: false, status: "cancelled" } });
+    expect(run.json).toMatchObject({ run: { status: "cancelled" } });
+    expect(run.json).not.toHaveProperty("task");
+  });
+
+  it("answers NOT_FOUND for an unknown run", async () => {
+    const error = await connectErrorOf(runClient(server.url).cancelRun({ runId: randomUUID() }));
+    expect(error.code).toBe(Code.NotFound);
+  });
+});

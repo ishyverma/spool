@@ -542,6 +542,47 @@ export declare type RunWait = Message<"spool.v1.RunWait"> & {
 export declare const RunWaitSchema: GenMessage<RunWait>;
 
 /**
+ * @generated from message spool.v1.CancelRunRequest
+ */
+export declare type CancelRunRequest = Message<"spool.v1.CancelRunRequest"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+};
+
+/**
+ * Describes the message spool.v1.CancelRunRequest.
+ * Use `create(CancelRunRequestSchema)` to create a new message.
+ */
+export declare const CancelRunRequestSchema: GenMessage<CancelRunRequest>;
+
+/**
+ * @generated from message spool.v1.CancelRunResponse
+ */
+export declare type CancelRunResponse = Message<"spool.v1.CancelRunResponse"> & {
+  /**
+   * True when this call cancelled the run; false when it had already finished.
+   *
+   * @generated from field: bool cancelled = 1;
+   */
+  cancelled: boolean;
+
+  /**
+   * The run's status now: cancelled, or the terminal status it already had.
+   *
+   * @generated from field: string status = 2;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message spool.v1.CancelRunResponse.
+ * Use `create(CancelRunResponseSchema)` to create a new message.
+ */
+export declare const CancelRunResponseSchema: GenMessage<CancelRunResponse>;
+
+/**
  * Starts and inspects workflow runs.
  *
  * @generated from service spool.v1.RunService
@@ -590,6 +631,18 @@ export declare const RunService: GenService<{
     methodKind: "unary";
     input: typeof GetRunRequestSchema;
     output: typeof GetRunResponseSchema;
+  },
+  /**
+   * Stops a run that has not finished: it never runs another step. A worker running it
+   * learns at its next report or heartbeat (LEASE_LOST) and stops it there. Cancelling a
+   * run that already finished changes nothing, and says so.
+   *
+   * @generated from rpc spool.v1.RunService.CancelRun
+   */
+  cancelRun: {
+    methodKind: "unary";
+    input: typeof CancelRunRequestSchema;
+    output: typeof CancelRunResponseSchema;
   },
 }>;
 

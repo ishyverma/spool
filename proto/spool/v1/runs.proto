@@ -19,6 +19,10 @@ service RunService {
   // One run with everything recorded about it: its journal, every failed attempt, and
   // what it is waiting for now.
   rpc GetRun(GetRunRequest) returns (GetRunResponse) {}
+  // Stops a run that has not finished: it never runs another step. A worker running it
+  // learns at its next report or heartbeat (LEASE_LOST) and stops it there. Cancelling a
+  // run that already finished changes nothing, and says so.
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse) {}
 }
 
 message TriggerRunRequest {
@@ -157,4 +161,15 @@ message RunWait {
   optional google.protobuf.Timestamp wake_at = 2;
   // For kind event: the event name it waits for.
   optional string event_name = 3;
+}
+
+message CancelRunRequest {
+  string run_id = 1;
+}
+
+message CancelRunResponse {
+  // True when this call cancelled the run; false when it had already finished.
+  bool cancelled = 1;
+  // The run's status now: cancelled, or the terminal status it already had.
+  string status = 2;
 }

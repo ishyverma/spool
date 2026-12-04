@@ -90,6 +90,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       registerRunService(router, {
         sql: options.sql,
         admission: options.admission,
+        metrics: options.metrics,
+        ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
         logger: options.logger,
         notifier: options.notifier,
       });

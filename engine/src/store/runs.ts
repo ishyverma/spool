@@ -1,5 +1,5 @@
 import type { JsonValue } from "../domain/json.js";
-import { statusesThatCanBecome } from "../domain/run-status.js";
+import { statusesThatCanBecome, type RunStatus } from "../domain/run-status.js";
 import { jsonb } from "./json.js";
 import type { Queryable } from "./transaction.js";
 
@@ -55,6 +55,23 @@ export async function succeedRun(
     SET status = 'succeeded', output = ${jsonb(output)}::text::jsonb, updated_at = now()
     WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("succeeded")}::text[])`;
   return rows.count === 1;
+}
+
+/**
+ * Marks a run cancelled. Returns false, changing nothing, when the run's status does not
+ * allow it (it finished) or there is no such run.
+ */
+export async function cancelRun(tx: Queryable, runId: string): Promise<boolean> {
+  const rows = await tx`
+    UPDATE runs SET status = 'cancelled', updated_at = now()
+    WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("cancelled")}::text[])`;
+  return rows.count === 1;
+}
+
+/** A run's status, or undefined when there is no such run. */
+export async function runStatus(tx: Queryable, runId: string): Promise<RunStatus | undefined> {
+  const [row] = await tx<{ status: RunStatus }[]>`SELECT status FROM runs WHERE id = ${runId}`;
+  return row?.status;
 }
 
 /**

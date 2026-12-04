@@ -82,9 +82,11 @@
 
 - M8 step 2a: run queries (F16, D110). `RunService.ListRuns` pages runs newest first by tenant, workflow and status; `GetRun` returns a run with its journal, failed attempts, and its task (queue, backoff, lease) or wait, from one statement. Two indexes (migration 0010) serve the listings without sorting and keep status changes HOT (docs/QUERY_PLANS.md). Proven by store tests (pages cover every run once while new runs arrive; filters; the failed view; HOT updates, which fail with an index on status), and over HTTP/1.1 JSON with a run a stream left mid-retry; removing the page lookahead or the NOT_FOUND mapping fails tests.
 
+- M8 step 2b: `RunService.CancelRun` (F14, D111). Proven by service tests (a queued run cancelled once and a repeat answered as already cancelled; a held run's report and completion fenced; a sleeping run never woken; a finished run left alone; a freed concurrency slot announced), 48 cancels racing 48 completions with each settled cleanly, a forced interleaving where an event queues the run while the cancel waits for its lock, and a real SDK worker whose long step is aborted through `ctx.signal` with nothing recorded after it. Locking the run first deadlocks the completion race, and skipping the second delete leaves the event's task behind: both fail tests.
+
 ## Next
 
-- M8 step 2b: CancelRun. Then 2c: replay from a chosen step as a new run (F14, D16); then the dashboard (F15, F16), and the Python SDK.
+- M8 step 2c: replay from a chosen step as a new run (F14, D16); then the dashboard (F15, F16), and the Python SDK.
 
 ## Not verified
 
