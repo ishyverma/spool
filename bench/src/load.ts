@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
  * a pooled socket the server is closing, and the throw escapes as an uncaught exception
  * that ends the whole harness (seen at about 5,000 triggers a second).
  */
-function post(
+export function post(
   url: URL,
   agent: Agent,
   headers: Record<string, string>,
