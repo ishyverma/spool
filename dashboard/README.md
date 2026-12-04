@@ -1,6 +1,6 @@
 # dashboard
 
-The run dashboard (PRD F16): runs newest first with filters, each run's timeline with every step's output, attempts and errors, cancel and replay buttons, and live updates while a run is in progress, model text included (F15).
+The run dashboard (PRD F16): an overview of the latest runs (counts, activity, status), runs newest first with filters, each run's timeline with every step's output, attempts and errors, cancel and replay buttons, and live updates while a run is in progress, model text included (F15).
 
 ```sh
 make up && make dev     # Postgres and an engine on :7070

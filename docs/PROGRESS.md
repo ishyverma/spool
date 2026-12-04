@@ -96,6 +96,8 @@
 
 - M8 step 4b: the Python SDK's `ctx.sleep`, `ctx.wait_for_event`, `ctx.llm` with live text, `rate_limit`, and limits on the `Client`. Proven against the engine: a sleeping run freed the only slot for another run and resumed with every step run once; an event resumed a waiting run with its payload and a short wait timed out to `None`; three rate-limited calls kept to the bucket; a model call was recorded as `llm` and its text reached a viewer of the run's event stream. A sleep that does not stop the run, a rate limit that never parks, and tokens never sent each fail a test. The Python suite ran three times in a row without a failure after Ryuk was turned off (its startup races on Docker Desktop).
 
+- Dashboard redesign (D117): a sidebar, an overview with stat cards, run activity and a status breakdown from the latest runs, a runs page with filters, and a run page with a status pill, fact tiles, a Gantt timeline and expandable steps. Overview figures are unit tested; the pages were checked in Chrome in dark mode against a live engine.
+
 ## Next
 
 - M8 is done. M9 per the PRD: the full chaos matrix and a long soak, fixing whatever breaks; then the write-up, demo and v0.2.
