@@ -27,7 +27,21 @@ message ConnectRequest {
     Sleep sleep = 7;
     WaitForEvent wait_for_event = 8;
     Throttle throttle = 9;
+    LlmTokens llm_tokens = 10;
   }
+}
+
+// Text a model call (ctx.llm) produced so far, for anyone following the run live. Not
+// answered and not recorded: the engine passes it to the run's event streams when someone
+// is watching the run and drops it otherwise, and drops it when this stream does not hold
+// the task's lease for `attempt`. The step's report still carries the stored result.
+message LlmTokens {
+  int64 task_id = 1;
+  int32 attempt = 2;
+  // The ctx.llm step producing the text.
+  int32 seq = 3;
+  // At most 64 KiB.
+  string text = 4;
 }
 
 message Hello {

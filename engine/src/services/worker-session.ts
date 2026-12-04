@@ -4,6 +4,7 @@ import type { Sql } from "postgres";
 import { DatabaseUnavailableError, InvalidArgumentError } from "../domain/errors.js";
 import type { JsonValue } from "../domain/json.js";
 import type { EngineMetrics } from "../observability/metrics.js";
+import type { TokenRelay } from "./live-tokens.js";
 import type { RunTracer } from "../observability/tracing.js";
 import { isDatabaseUnavailable } from "../store/errors.js";
 import { MAX_CLAIM_BATCH, renewLeases } from "../store/tasks.js";
@@ -53,6 +54,8 @@ export interface WorkerSessionDeps {
   readonly turns: TenantTurns;
   /** Announces tasks this session made claimable (a wait that found its event). */
   readonly notifier: TaskNotifier;
+  /** Forwards ctx.llm tokens to the run's live viewers on any engine; none in some tests. */
+  readonly relay?: TokenRelay;
   /** Records step reports, grouped with other streams' reports into shared transactions. */
   readonly stepReports: {
     submit(command: ReportStepCommand): Promise<{ readonly recorded: boolean }>;
@@ -70,6 +73,11 @@ export interface StepReport extends LeaseRef {
   readonly output: JsonValue;
   readonly durationMs: number;
   readonly llm?: LlmUsage;
+}
+
+export interface LiveTokenReport extends LeaseRef {
+  readonly seq: number;
+  readonly text: string;
 }
 
 export interface StepFailureReport extends LeaseRef {
@@ -113,6 +121,13 @@ export interface Completion extends LeaseRef {
  */
 export class WorkerSession {
   #wanted: number;
+  /**
+   * The tasks delivered on this stream lately, by task id, with their run and attempt: live
+   * tokens are accepted only for one of them (D114). Bounded by keeping the latest
+   * deliveries; a worker runs at most MAX_OUTSTANDING_PULL tasks at once, so this keeps
+   * every task it can still be running.
+   */
+  readonly #delivered = new Map<string, { readonly runId: string; readonly attempt: number }>();
   #pulled: (() => void) | undefined;
 
   constructor(
@@ -182,7 +197,10 @@ export class WorkerSession {
         // by the claim's own statement time can read a hair negative.
         metrics.scheduleLag.observe({ queue }, Math.max(0, task.waitedMs) / 1000);
         const log = { runId: task.runId, taskId: task.taskId, attempt: task.attempt };
-        if (deliver(task)) logger.debug({ ...log, workerId: this.identity.workerId }, "task sent");
+        if (deliver(task)) {
+          this.#remember(task);
+          logger.debug({ ...log, workerId: this.identity.workerId }, "task sent");
+        }
         // The stream closed under us: the lease expires and another worker gets the task.
         else logger.info(log, "claimed task could not be sent; its lease will expire");
       }
@@ -194,6 +212,25 @@ export class WorkerSession {
         await wakeups.wait(queue, pollIntervalMs, signal);
       }
     }
+  }
+
+  #remember(task: TaskAssignment): void {
+    this.#delivered.delete(task.taskId);
+    this.#delivered.set(task.taskId, { runId: task.runId, attempt: task.attempt });
+    if (this.#delivered.size > 2 * MAX_OUTSTANDING_PULL) {
+      const oldest = this.#delivered.keys().next();
+      if (oldest.done !== true) this.#delivered.delete(oldest.value);
+    }
+  }
+
+  /**
+   * Passes a model call's text on to the run's live viewers, if any. Dropped when this
+   * stream was not given the task at that attempt; no database work either way.
+   */
+  liveTokens(tokens: LiveTokenReport): void {
+    const held = this.#delivered.get(tokens.taskId);
+    if (held?.attempt !== tokens.attempt) return;
+    this.deps.relay?.forward({ runId: held.runId, seq: tokens.seq, text: tokens.text });
   }
 
   reportStep(report: StepReport): Promise<{ readonly recorded: boolean }> {

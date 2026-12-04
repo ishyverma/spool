@@ -464,6 +464,12 @@ export class Worker {
         );
       },
       recordFailure,
+      sendTokens: (seq, text) => {
+        // Not answered, so not tracked: text sent while disconnected is simply lost.
+        this.#connection?.send({
+          kind: { case: "llmTokens", value: { ...lease, seq, text } },
+        });
+      },
       recordSleep: async (sleep) => {
         await this.#deliver(
           (requestId) => ({

@@ -5,6 +5,8 @@ import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import { RunNotFoundError } from "../domain/errors.js";
+import type { TokenHub } from "../services/live-tokens.js";
+import type { RunWatches } from "../services/run-watches.js";
 import { watchRun } from "../services/watch-run.js";
 import { bearerCheck } from "./auth.js";
 import { detail } from "./run-messages.js";
@@ -50,12 +52,15 @@ export interface RunEventsOptions {
   readonly maxStreams: number;
   /** Aborted at shutdown: every stream ends, so the server can drain. */
   readonly stopping: AbortSignal;
+  /** Live ctx.llm tokens (D114): where they arrive, and the watches that ask for them. */
+  readonly live?: { readonly hub: TokenHub; readonly watches: RunWatches };
 }
 
 /**
  * Serves `GET /v1/runs/{runId}/events` as Server-Sent Events (F15): a `snapshot` event with
  * the run as GetRun returns it (the same JSON), again each time it changes, then `end`
- * once it has finished, and the stream closes. Needs the API key in `authorization`, like
+ * once it has finished, and the stream closes. Between snapshots, `token` events carry the
+ * text a ctx.llm step is producing, `{"seq":…,"text":…}`, as its worker streams it (D114). Needs the API key in `authorization`, like
  * the API. Returns false for any other path, which the caller serves instead.
  */
 export function runEventsRoute(options: RunEventsOptions) {
@@ -111,6 +116,8 @@ async function stream(
     response.write(": ping\n\n");
   }, PING_INTERVAL_MS);
   let started = false;
+  let unsubscribe: (() => void) | undefined;
+  let unwatch: (() => void) | undefined;
   try {
     for await (const run of watchRun(options.sql, runId, {
       intervalMs: options.pollIntervalMs,
@@ -129,6 +136,14 @@ async function stream(
         alwaysEmitImplicit: true,
       });
       response.write(`event: snapshot\ndata: ${JSON.stringify(json)}\n\n`);
+      if (options.live !== undefined && unwatch === undefined && !done.signal.aborted) {
+        // After the first snapshot: the run exists, and the stream is open to write to.
+        unsubscribe = options.live.hub.subscribe(runId, (tokens) => {
+          const data = JSON.stringify({ seq: tokens.seq, text: tokens.text });
+          response.write(`event: token\ndata: ${data}\n\n`);
+        });
+        unwatch = await options.live.watches.watch(runId);
+      }
     }
     if (started && !done.signal.aborted) response.write("event: end\ndata: {}\n\n");
   } catch (error) {
@@ -142,6 +157,8 @@ async function stream(
     // Mid-stream: the client reconnects and gets a fresh snapshot.
     options.logger.warn({ err: error, runId }, "run event stream ended by an error");
   } finally {
+    unsubscribe?.();
+    unwatch?.();
     clearInterval(ping);
     request.off("close", stop);
     options.stopping.removeEventListener("abort", stop);

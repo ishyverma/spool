@@ -5,6 +5,8 @@ import type { Wakeups } from "../services/wakeups.js";
 
 /** The channel claimable tasks are announced on: a queue name, or ANY_QUEUE (D98). */
 export const TASKS_CHANNEL = "spool_tasks";
+/** The channel ctx.llm tokens of watched runs travel on between engines (D114). */
+export const TOKENS_CHANNEL = "spool_tokens";
 
 export interface TaskListener {
   /**
@@ -13,6 +15,8 @@ export interface TaskListener {
    * commit's flush (D98).
    */
   publish(payload: string): Promise<void>;
+  /** Sends live tokens to every engine, this one included (D114). */
+  publishTokens(payload: string): Promise<void>;
   /** Stops listening and closes the dedicated connection. */
   stop(): Promise<void>;
 }
@@ -29,6 +33,8 @@ export async function startTaskListener(options: {
   readonly databaseUrl: string;
   readonly wakeups: Wakeups;
   readonly logger: Logger;
+  /** Receives live tokens from any engine; none when this engine serves no viewers. */
+  readonly onTokens?: (payload: string) => void;
 }): Promise<TaskListener> {
   const { wakeups, logger } = options;
   const sql = postgres(options.databaseUrl, {
@@ -52,11 +58,18 @@ export async function startTaskListener(options: {
         wakeups.notifyAll();
       },
     );
+    const { onTokens } = options;
+    // Tokens lost across a reconnect are gone: they were never stored, only shown.
+    const tokens = onTokens === undefined ? undefined : await sql.listen(TOKENS_CHANNEL, onTokens);
     return {
       async publish(payload) {
         await sql.notify(TASKS_CHANNEL, payload);
       },
+      async publishTokens(payload) {
+        await sql.notify(TOKENS_CHANNEL, payload);
+      },
       async stop() {
+        await tokens?.unlisten();
         await subscription.unlisten();
         await sql.end();
       },

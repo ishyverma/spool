@@ -63,6 +63,16 @@ export interface LlmCall<T> extends LlmUsage {
   readonly output: T;
 }
 
+/**
+ * Passed to a ctx.llm function to show its text live as the model produces it: on the
+ * run's event stream (`token` events) and in the dashboard, while someone is watching.
+ * Best effort and never stored; the step's output is what is kept.
+ */
+export interface LlmStream {
+  /** Text the model produced since the last call; empty text is ignored. */
+  token(text: string): void;
+}
+
 /** The engine's bound on tokens per direction for one call. */
 export const MAX_LLM_TOKENS = 100_000_000;
 
@@ -172,11 +182,12 @@ export interface WorkflowContext {
    * from the journal, retried on failure, with ctx.idempotencyKey available) and also as a
    * model call, so the engine keeps the model, tokens, latency and cost (from its price
    * table) for the run's timeline and metrics. A replay returns the stored output without
-   * calling the model, so a recorded call is never paid for twice.
+   * calling the model, so a recorded call is never paid for twice. `fn` may pass the text
+   * it streams from the model to `stream.token(text)` for anyone following the run live.
    */
   llm<T>(
     name: string,
-    fn: () => LlmCall<T> | Promise<LlmCall<T>>,
+    fn: (stream: LlmStream) => LlmCall<T> | Promise<LlmCall<T>>,
     options?: StepOptions,
   ): Promise<T>;
   sleep(duration: Duration): Promise<void>;
@@ -217,6 +228,8 @@ export interface RunContextOptions {
   readonly recordWait: (wait: WaitRequest) => Promise<void>;
   /** Resolves with how long until the token is due: 0 means go on; more, the run parked. */
   readonly recordThrottle: (throttle: ThrottleRequest) => Promise<number>;
+  /** Sends a model call's text to live viewers; fire and forget. None in some tests. */
+  readonly sendTokens?: (seq: number, text: string) => void;
   /** Stops the run on this worker. */
   readonly stop: (reason: Error) => void;
 }
@@ -273,7 +286,7 @@ export class RunContext implements WorkflowContext {
 
   async llm<T>(
     name: string,
-    fn: () => LlmCall<T> | Promise<LlmCall<T>>,
+    fn: (stream: LlmStream) => LlmCall<T> | Promise<LlmCall<T>>,
     options: StepOptions = {},
   ): Promise<T> {
     checkStepOptions(options);
@@ -282,8 +295,16 @@ export class RunContext implements WorkflowContext {
       name,
       "ctx.llm",
       async () => {
-        const call = await fn();
-        return { value: call.output, llm: checkUsage(call, name) };
+        const stream = new TokenBuffer(
+          this.#executingSeq ?? this.#nextSeq,
+          this.#options.sendTokens,
+        );
+        try {
+          const call = await fn(stream);
+          return { value: call.output, llm: checkUsage(call, name) };
+        } finally {
+          stream.close();
+        }
       },
       options,
     );
@@ -528,4 +549,56 @@ function checkUsage(call: LlmUsage, step: string): LlmUsage {
     );
   }
   return { model, inputTokens, outputTokens };
+}
+
+/** How often streamed text is sent, and the most held before it is sent at once. */
+const TOKEN_FLUSH_MS = 100;
+const TOKEN_FLUSH_BYTES = 16 * 1024;
+
+/**
+ * Collects a ctx.llm call's streamed text and sends it in batches, every TOKEN_FLUSH_MS or
+ * once TOKEN_FLUSH_BYTES are waiting, and what is left when the call ends: one message per
+ * batch instead of one per token.
+ */
+class TokenBuffer implements LlmStream {
+  #text = "";
+  #timer: NodeJS.Timeout | undefined;
+  #closed = false;
+
+  constructor(
+    private readonly seq: number,
+    private readonly send: ((seq: number, text: string) => void) | undefined,
+  ) {}
+
+  token(text: string): void {
+    if (this.#closed || this.send === undefined || text === "") return;
+    this.#text += text;
+    if (this.#text.length >= TOKEN_FLUSH_BYTES) this.#flush();
+    else
+      this.#timer ??= setTimeout(() => {
+        this.#flush();
+      }, TOKEN_FLUSH_MS);
+  }
+
+  close(): void {
+    this.#flush();
+    this.#closed = true;
+  }
+
+  #flush(): void {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    // Pieces of at most TOKEN_FLUSH_BYTES characters, split between code points, so one
+    // large token() never makes a message over the engine's 64 KiB bound.
+    let piece = "";
+    for (const char of this.#text) {
+      if (piece.length + char.length > TOKEN_FLUSH_BYTES) {
+        this.send?.(this.seq, piece);
+        piece = "";
+      }
+      piece += char;
+    }
+    if (piece !== "") this.send?.(this.seq, piece);
+    this.#text = "";
+  }
 }
