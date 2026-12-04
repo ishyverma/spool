@@ -22,6 +22,8 @@ export interface PointConfig {
   readonly stepsPerRun: number;
   /** Simulated work per step; 0 measures Spool's own overhead. */
   readonly stepMs: number;
+  /** With it, each step's work is uniform in [stepMs, stepMaxMs] (agent-realistic). */
+  readonly stepMaxMs?: number;
   readonly workers: number;
   /** Engine processes sharing the database; workers and triggers are spread across them. */
   readonly engines: number;
@@ -127,7 +129,11 @@ export async function runPoint(config: PointConfig): Promise<PointResult> {
     const load = await generateLoad({
       targets: engines.map((engine) => ({ url: engine.url, apiKey: engine.apiKey })),
       workflow: BENCH_WORKFLOW,
-      input: { steps: config.stepsPerRun, stepMs: config.stepMs },
+      input: {
+        steps: config.stepsPerRun,
+        stepMs: config.stepMs,
+        ...(config.stepMaxMs === undefined ? {} : { stepMaxMs: config.stepMaxMs }),
+      },
       ratePerSec: config.ratePerSec,
       durationMs: config.durationMs,
       // Enough for any rate this harness can drive; a larger backlog means it fell behind.

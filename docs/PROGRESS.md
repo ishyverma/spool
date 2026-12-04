@@ -70,6 +70,8 @@
 
 - M7 step 3: token-bucket rate limits (F11, D104). `rateLimit` on `ctx.step` and `ctx.llm` takes a token from the key's bucket in the same transaction that records it as a step, so a replay or retry never takes two; a run whose token is not due parks like a sleep instead of holding its worker, and waiting runs get distinct reserved times. `LimitsService` sets and removes buckets. Proven by store tests (40 concurrent takers each get a distinct place; fails with a read-then-write take), stream tests (go on, park, resend, fencing) and an SDK run end to end (six limited model calls, each once, keeping to the limit).
 
+- Gap from M5–M7: the PRD's `agent-realistic` benchmark (D105). `make bench SCENARIO=agent-realistic` keeps 10k runs of 10 steps (200 ms to 5 s each) running at once; every point now also records its peak running runs. Proven by a small run against a real engine (30 runs at once; fails with fixed-length steps) and by the sizing's tests. Result in docs/BENCHMARKS.md (Agent-realistic).
+
 ## Next
 
 - M7 is done. M8 per the PRD: the Python SDK, the dashboard and observability.

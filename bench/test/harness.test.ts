@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, inject, it } from "vitest";
+import { agentHeadline, agentLimits, MAX_SLOTS_PER_WORKER, sizeAgentLoad } from "../src/agent.js";
 import { fairnessHeadline, runFairness } from "../src/fairness.js";
 import { runPoint, type PointConfig, type PointResult } from "../src/point.js";
 import {
@@ -28,6 +29,7 @@ function point(overrides: Partial<PointResult> = {}): PointResult {
     stepGapMs: percentiles([1, 1, 2]),
     stepsPerSec: 1000,
     drainMs: 30,
+    peakRunning: 5,
     ratePerSec: 100,
     offeredStepsPerSec: 1000,
     load: { due: 100, accepted: 100, shed: 0, failed: 0, dropped: 0 },
@@ -172,6 +174,76 @@ describe("the harness against a real engine", () => {
     expect(result.samples.every((sample) => sample.tasksBytes > 0 && sample.stepsBytes > 0)).toBe(
       true,
     );
+  });
+});
+
+describe("the agent-realistic sizing", () => {
+  it("keeps the target running by Little's law, with a fifth more slots than runs", () => {
+    // PRD: 10k runs of 10 steps, each 200 ms to 5 s: a 26 s mean run.
+    const sizing = sizeAgentLoad({
+      targetRunning: 10_000,
+      stepsPerRun: 10,
+      stepMinMs: 200,
+      stepMaxMs: 5000,
+    });
+    expect(sizing.meanRunMs).toBe(26_000);
+    expect(sizing.ratePerSec).toBeCloseTo(10_000 / 26, 6);
+    expect(sizing.workers * sizing.slotsPerWorker).toBeGreaterThanOrEqual(12_000);
+    expect(sizing.slotsPerWorker).toBeLessThanOrEqual(MAX_SLOTS_PER_WORKER);
+    expect(sizing).toMatchObject({ workers: 12, slotsPerWorker: 1000 });
+  });
+
+  it.each([
+    ["no runs", { targetRunning: 0, stepsPerRun: 1, stepMinMs: 1, stepMaxMs: 1 }],
+    ["no steps", { targetRunning: 1, stepsPerRun: 0, stepMinMs: 1, stepMaxMs: 1 }],
+    ["an inverted range", { targetRunning: 1, stepsPerRun: 1, stepMinMs: 5, stepMaxMs: 1 }],
+    ["steps without work", { targetRunning: 1, stepsPerRun: 1, stepMinMs: 0, stepMaxMs: 0 }],
+  ] as const)("refuses %s", (_case, workload) => {
+    expect(() => sizeAgentLoad(workload)).toThrow(RangeError);
+  });
+
+  it("names the peak against the target, and runs left unfinished", () => {
+    const workload = { targetRunning: 10, stepsPerRun: 1, stepMinMs: 1, stepMaxMs: 2 };
+    expect(agentHeadline(point({ peakRunning: 9 }), workload)).toMatch(
+      /^peak 9 runs running at once \(target 10\).*every run finished$/,
+    );
+    expect(agentHeadline(point({ unfinished: 4 }), workload)).toMatch(/4 runs unfinished/);
+  });
+
+  it("names the steps' work as the limit, with the CPU each part used", () => {
+    expect(agentLimits(point(), 26_000)).toMatch(
+      /^- the steps' own work \(a 26\.0 s mean run\).*engine 40% of a core, workers 30%, Postgres 60%\)\.$/,
+    );
+  });
+});
+
+describe("the agent-realistic scenario against a real engine", () => {
+  it("carries about the target of runs at once, with steps of varied length", async () => {
+    // A small version: 30 runs of 3 steps, each 100 to 300 ms, so a 600 ms mean run.
+    const workload = { targetRunning: 30, stepsPerRun: 3, stepMinMs: 100, stepMaxMs: 300 };
+    const sizing = sizeAgentLoad(workload);
+    const result = await runPoint({
+      adminUrl: inject("adminDatabaseUrl"),
+      ratePerSec: sizing.ratePerSec,
+      durationMs: 3000,
+      warmupMs: 500,
+      stepsPerRun: workload.stepsPerRun,
+      stepMs: workload.stepMinMs,
+      stepMaxMs: workload.stepMaxMs,
+      engines: 1,
+      workers: sizing.workers,
+      concurrency: sizing.slotsPerWorker,
+      drainTimeoutMs: 20_000,
+      engineEnv: {},
+      sampleEveryMs: null,
+      pgContainer: null,
+    });
+
+    expect(result).toMatchObject({ runs: 150, succeeded: 150, unfinished: 0, engineErrors: 0 });
+    // Fixed 100 ms steps (the range ignored) would halve the runs running at once; overhead
+    // and a loaded machine only lengthen runs, up to the slots there are.
+    expect(result.peakRunning).toBeGreaterThanOrEqual(20);
+    expect(result.peakRunning).toBeLessThanOrEqual(sizing.workers * sizing.slotsPerWorker);
   });
 });
 

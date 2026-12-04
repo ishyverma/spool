@@ -97,6 +97,7 @@ const COLUMNS = [
   "workers_cpu_pct",
   "postgres_cpu_pct",
   "engine_errors",
+  "peak_running_runs",
 ];
 
 export function toCsv(points: readonly PointResult[]): string {
@@ -123,6 +124,7 @@ export function toCsv(points: readonly PointResult[]): string {
       round(p.cpu.workers, 1),
       p.cpu.postgres === null ? null : round(p.cpu.postgres, 1),
       p.engineErrors,
+      p.peakRunning,
     ]),
   );
   return `${[csvLine(COLUMNS), ...rows].join("\n")}\n`;
@@ -338,6 +340,11 @@ ${parts.join("\n")}
 `;
 }
 
+/** A rate for people: whole numbers as they are, others to one decimal. */
+function rate(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
 function summaryTable(points: readonly PointResult[]): string {
   const header =
     "| runs/s | offered steps/s | achieved steps/s | start p50 | p95 | p99 | max | step ack p50 | p99 | engine CPU | workers CPU | Postgres CPU |\n" +
@@ -345,7 +352,7 @@ function summaryTable(points: readonly PointResult[]): string {
   const ms = (v: number) => (Number.isFinite(v) ? `${v.toFixed(1)} ms` : "–");
   const rows = points.map(
     (p) =>
-      `| ${String(p.ratePerSec)} | ${String(p.offeredStepsPerSec)} | ${p.stepsPerSec.toFixed(0)} | ${ms(p.dispatchLagMs.p50)} | ${ms(p.dispatchLagMs.p95)} | ${ms(p.dispatchLagMs.p99)} | ${ms(p.dispatchLagMs.max)} | ${ms(p.stepGapMs.p50)} | ${ms(p.stepGapMs.p99)} | ${p.cpu.engine.toFixed(0)}% | ${p.cpu.workers.toFixed(0)}% | ${p.cpu.postgres === null ? "–" : `${p.cpu.postgres.toFixed(0)}%`} |`,
+      `| ${rate(p.ratePerSec)} | ${rate(p.offeredStepsPerSec)} | ${p.stepsPerSec.toFixed(0)} | ${ms(p.dispatchLagMs.p50)} | ${ms(p.dispatchLagMs.p95)} | ${ms(p.dispatchLagMs.p99)} | ${ms(p.dispatchLagMs.max)} | ${ms(p.stepGapMs.p50)} | ${ms(p.stepGapMs.p99)} | ${p.cpu.engine.toFixed(0)}% | ${p.cpu.workers.toFixed(0)}% | ${p.cpu.postgres === null ? "–" : `${p.cpu.postgres.toFixed(0)}%`} |`,
   );
   return [header, ...rows].join("\n");
 }
@@ -368,16 +375,20 @@ export async function writeResults(
   headline: string,
   /** Every line the scenario logged, one per run of each point, kept as `run.log`. */
   logLines: readonly string[] = [],
+  /** What limits each point, when the scenario knows better than CPU can tell (agent-realistic). */
+  limits?: readonly string[],
 ): Promise<ResultFiles> {
   const directory = join(
     root,
     `${meta.date.slice(0, 10)}-${meta.scenario}-${meta.commit}${meta.dirty ? "-dirty" : ""}`,
   );
   await mkdir(directory, { recursive: true });
-  const limiting = points.map(
-    (p) =>
-      `- ${String(p.offeredStepsPerSec)} steps/s offered: ${limitingFactor(p, meta.hardware.dockerCpus)}`,
-  );
+  const limiting =
+    limits ??
+    points.map(
+      (p) =>
+        `- ${rate(p.offeredStepsPerSec)} steps/s offered: ${limitingFactor(p, meta.hardware.dockerCpus)}`,
+    );
   const summary = `# ${meta.scenario}: ${headline}
 
 Commit \`${meta.commit}\`${meta.dirty ? " (with uncommitted changes)" : ""}, ${meta.date}.
@@ -387,7 +398,7 @@ ${meta.notes === "" ? "" : `\n${meta.notes}\n`}
 
 ${summaryTable(points)}
 
-Latency is enqueue-to-start: from the trigger's commit to the first step's start, both on the database clock. Throughput is every recorded step over the time from the first trigger to the last step's finish. CPU is percent of one core over the load window. Each point is the median of ${String(meta.settings.repeats ?? 1)} runs by throughput.
+Latency is enqueue-to-start: from the trigger's commit to the first step's start, both on the database clock. Throughput is every recorded step over the time from the first trigger to the last step's finish. CPU is percent of one core over the load window. ${meta.settings.repeats === 1 ? "The point ran once." : `Each point is the median of ${String(meta.settings.repeats ?? 1)} runs by throughput.`}
 
 ## What limits it
 
