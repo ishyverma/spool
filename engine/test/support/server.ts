@@ -20,6 +20,8 @@ export interface TestServerOptions {
   readonly admission?: AdmissionControl;
   readonly metrics?: EngineMetrics;
   readonly tracer?: RunTracer;
+  readonly eventPollIntervalMs?: number;
+  readonly maxEventStreams?: number;
   readonly leaseMs?: number;
   /** How often a worker stream with free slots polls for tasks; short by default in tests. */
   readonly pollIntervalMs?: number;
@@ -70,6 +72,8 @@ export async function startTestServer(
       options.admission ?? new AdmissionControl({ maxQueueDepth: 1_000_000, retryAfterSeconds: 1 }),
     metrics: options.metrics ?? createMetrics(),
     ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
+    eventPollIntervalMs: options.eventPollIntervalMs ?? 50,
+    ...(options.maxEventStreams === undefined ? {} : { maxEventStreams: options.maxEventStreams }),
     leaseMs: options.leaseMs ?? 30_000,
     pollIntervalMs: options.pollIntervalMs ?? 10,
     retry: options.retry ?? { baseMs: 10, capMs: 100 },

@@ -86,9 +86,11 @@
 
 - M8 step 2c: `RunService.ReplayRun` (F14, D16, D112). Proven by service tests (the steps before `from_seq` copied exactly and the original untouched; succeeded and cancelled runs too; the bounds of `from_seq`; a run in progress and an unknown run refused; the queue asked for, the original's, or the default for old runs; admission shedding creating nothing; 20 concurrent replays with one key creating one run; a key reused for another replay refused), and by a real SDK worker: a run failed at its charge step, the code was fixed, and the replay from that step did not fetch again, charged under a new idempotency key and succeeded. Skipping the copy or the finished check fails tests.
 
+- M8 step 3a: run progress over Server-Sent Events (F15, D113). `GET /v1/runs/{id}/events` streams a snapshot of the run in GetRun's JSON on every change and `end` when it finishes. Proven against a real server: a run followed from queued through a worker's step to succeeded and the end; a finished run sent once; no key, a malformed id and an unknown run refused; the per-engine limit answered with 503; and open streams ended at shutdown, which then takes under 2 s. Ignoring shutdown or never stopping at a finished run each fails tests.
+
 ## Next
 
-- M8 step 3: the dashboard (Next.js): run list with filters, run timeline with every step's input, output, error and attempts, cancel and replay buttons, and live updates over SSE (F15, F16). Then the Python SDK.
+- M8 step 3b: stream ctx.llm tokens to a run's event stream (F15). Then 3c: the dashboard (Next.js): run list with filters, run timeline with every step's input, output, error and attempts, cancel and replay buttons, live over SSE (F16). Then the Python SDK.
 
 ## Not verified
 

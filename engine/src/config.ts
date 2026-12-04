@@ -66,6 +66,10 @@ const environment = z.object({
   SPOOL_MAX_CONNECTIONS: integer(1, 1_000_000, 10_000),
   /** Worker streams one engine serves at once; each may poll the database. */
   SPOOL_MAX_WORKER_STREAMS: integer(1, 100_000, 1000),
+  /** How often a run's event stream (SSE) looks for a change; one small query each. */
+  SPOOL_EVENT_POLL_INTERVAL_MS: integer(50, 60_000, 500),
+  /** Run event streams (SSE) one engine serves at once; the rest are refused with 503. */
+  SPOOL_MAX_EVENT_STREAMS: integer(1, 100_000, 1000),
   /** Step reports recorded per transaction at most (group commit). */
   SPOOL_GROUP_COMMIT_MAX_BATCH: integer(1, 1000, 100),
   /** Step-report transactions in progress at once; each holds a pooled connection. */
@@ -98,6 +102,8 @@ export interface Config {
   readonly maxLeaseExpiries: number;
   readonly maxConnections: number;
   readonly maxWorkerStreams: number;
+  readonly eventPollIntervalMs: number;
+  readonly maxEventStreams: number;
   readonly llmPrices: LlmPrices;
   readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
   readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
@@ -152,6 +158,8 @@ export function loadConfig(env: Environment): Config {
     maxLeaseExpiries: values.SPOOL_MAX_LEASE_EXPIRIES,
     maxConnections: values.SPOOL_MAX_CONNECTIONS,
     maxWorkerStreams: values.SPOOL_MAX_WORKER_STREAMS,
+    eventPollIntervalMs: values.SPOOL_EVENT_POLL_INTERVAL_MS,
+    maxEventStreams: values.SPOOL_MAX_EVENT_STREAMS,
     llmPrices: new Map(Object.entries(values.SPOOL_LLM_PRICES)),
     groupCommit: {
       maxBatch: values.SPOOL_GROUP_COMMIT_MAX_BATCH,
