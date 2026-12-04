@@ -16,9 +16,10 @@ from testcontainers.community.postgres import PostgresContainer
 
 from spool import Client
 
-# Ryuk, which removes the containers of a crashed session, mounts the Docker socket; Docker
-# Desktop's per-user socket path cannot be mounted, the standard one can.
-os.environ.setdefault("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
+# Ryuk, which removes the containers of a crashed session, races its own startup on Docker
+# Desktop ("port mapping ... not available"). The fixture removes the container whenever
+# the session ends normally; set TESTCONTAINERS_RYUK_DISABLED=false to use Ryuk anyway.
+os.environ.setdefault("TESTCONTAINERS_RYUK_DISABLED", "true")
 
 ENGINE = Path(__file__).resolve().parents[2] / "engine" / "dist" / "main.js"
 API_KEY = "python-sdk-tests-key-0123456789abcdef"

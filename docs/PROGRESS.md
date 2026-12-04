@@ -94,9 +94,11 @@
 
 - M8 step 4a: the Python SDK's core (D116): `workflow`, `Worker`, `ctx.step`, `ctx.idempotency_key`, `ctx.stopped`, and a `Client` for triggering, inspecting, cancelling and replaying runs. Proven against the built engine and Postgres: steps run once and recorded; retries with one idempotency key; non-retryable failures; a cancelled run stopped before its next step; errors outside a step charged to the next one; non-JSON outputs refused; a graceful stop that lets runs finish; a worker process killed with SIGKILL mid-step, after which another finished the run without re-running recorded steps (the interrupted one ran again with the same key); and a cut connection that cost the run nothing. Removing the resend, the replay or the lease-loss stop each fails a test.
 
+- M8 step 4b: the Python SDK's `ctx.sleep`, `ctx.wait_for_event`, `ctx.llm` with live text, `rate_limit`, and limits on the `Client`. Proven against the engine: a sleeping run freed the only slot for another run and resumed with every step run once; an event resumed a waiting run with its payload and a short wait timed out to `None`; three rate-limited calls kept to the bucket; a model call was recorded as `llm` and its text reached a viewer of the run's event stream. A sleep that does not stop the run, a rate limit that never parks, and tokens never sent each fail a test. The Python suite ran three times in a row without a failure after Ryuk was turned off (its startup races on Docker Desktop).
+
 ## Next
 
-- M8 step 4b: the Python SDK's `ctx.sleep`, `ctx.wait_for_event`, `ctx.llm` (with live text) and rate limits, as in the TypeScript SDK. Then M8 is done.
+- M8 is done. M9 per the PRD: the full chaos matrix and a long soak, fixing whatever breaks; then the write-up, demo and v0.2.
 
 ## Not verified
 

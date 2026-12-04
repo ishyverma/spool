@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 import grpc
 
 from ._json import Json, from_value, to_value
+from .v1 import limits_pb2 as limits_pb
+from .v1 import limits_pb2_grpc as limits_grpc
 from .v1 import runs_pb2 as pb
 from .v1 import runs_pb2_grpc as pb_grpc
 
@@ -36,6 +38,7 @@ class Client:
             else grpc.aio.insecure_channel(address.netloc)
         )
         self._stub = pb_grpc.RunServiceStub(self._channel)
+        self._limits = limits_grpc.LimitsServiceStub(self._channel)
         self._metadata = (("authorization", f"Bearer {api_key}"),)
 
     async def __aenter__(self) -> Client:
@@ -120,3 +123,34 @@ class Client:
             pb.ReplayRunRequest(run_id=run_id, from_seq=from_seq), metadata=self._metadata
         )
         return TriggeredRun(run_id=reply.run_id, created=reply.created)
+
+    async def set_concurrency_limit(self, key: str, max_running: int) -> None:
+        """Runs triggered with ``concurrency_key=key`` run at most ``max_running`` at once."""
+        await self._limits.SetConcurrencyLimit(
+            limits_pb.SetConcurrencyLimitRequest(key=key, max_running=max_running),
+            metadata=self._metadata,
+        )
+
+    async def delete_concurrency_limit(self, key: str) -> bool:
+        reply = await self._limits.DeleteConcurrencyLimit(
+            limits_pb.DeleteConcurrencyLimitRequest(key=key), metadata=self._metadata
+        )
+        deleted: bool = reply.deleted
+        return deleted
+
+    async def set_rate_limit(self, key: str, capacity: int, refill_per_second: float) -> None:
+        """Steps and model calls with ``rate_limit=key`` take a token from a bucket of
+        ``capacity`` tokens, refilled at ``refill_per_second``."""
+        await self._limits.SetRateLimit(
+            limits_pb.SetRateLimitRequest(
+                key=key, capacity=capacity, refill_per_second=refill_per_second
+            ),
+            metadata=self._metadata,
+        )
+
+    async def delete_rate_limit(self, key: str) -> bool:
+        reply = await self._limits.DeleteRateLimit(
+            limits_pb.DeleteRateLimitRequest(key=key), metadata=self._metadata
+        )
+        deleted: bool = reply.deleted
+        return deleted
