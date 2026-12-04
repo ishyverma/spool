@@ -5,6 +5,8 @@ LICENSE
 engine/drizzle/
 proto/gen/
 .next/
+.venv/
+sdk-py/src/spool/v1/
 dashboard/next-env.d.ts
 # Benchmark output is raw data, kept exactly as the harness wrote it.
 bench/results/

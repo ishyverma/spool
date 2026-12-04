@@ -4,7 +4,14 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  globalIgnores(["**/dist/", "**/coverage/", "proto/gen/", "**/.next/", "dashboard/next-env.d.ts"]),
+  globalIgnores([
+    "**/dist/",
+    "**/coverage/",
+    "proto/gen/",
+    "**/.next/",
+    "**/.venv/",
+    "dashboard/next-env.d.ts",
+  ]),
   js.configs.recommended,
   {
     files: ["**/*.ts", "**/*.tsx"],
