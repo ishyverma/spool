@@ -3,6 +3,7 @@ syntax = "proto3";
 package spool.v1;
 
 import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
 
 // Starts and inspects workflow runs.
 service RunService {
@@ -12,6 +13,12 @@ service RunService {
   // Delivers an event, such as a human approval or a webhook, to the runs waiting for it
   // (ctx.waitForEvent) and keeps it, so a run that starts waiting later still receives it.
   rpc SendEvent(SendEventRequest) returns (SendEventResponse) {}
+  // Lists runs, newest first, with optional filters; for dashboards and the dead-letter
+  // view (status "failed").
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {}
+  // One run with everything recorded about it: its journal, every failed attempt, and
+  // what it is waiting for now.
+  rpc GetRun(GetRunRequest) returns (GetRunResponse) {}
 }
 
 message TriggerRunRequest {
@@ -47,4 +54,107 @@ message SendEventResponse {
   int64 event_id = 1;
   // How many waiting runs this event resumed now.
   int32 resumed = 2;
+}
+
+message RunSummary {
+  string run_id = 1;
+  string tenant_id = 2;
+  string workflow = 3;
+  // queued, running, sleeping, waiting, succeeded, failed or cancelled.
+  string status = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+  optional string idempotency_key = 7;
+  optional string concurrency_key = 8;
+}
+
+message ListRunsRequest {
+  optional string tenant_id = 1;
+  optional string workflow = 2;
+  // One of the statuses in RunSummary.
+  optional string status = 3;
+  // From 1 to 200; 50 when unset.
+  optional int32 page_size = 4;
+  // The next_page_token of the previous page: the runs created before it.
+  optional string page_token = 5;
+}
+
+message ListRunsResponse {
+  repeated RunSummary runs = 1;
+  // Set when there may be more runs; pass it as page_token for the next page.
+  optional string next_page_token = 2;
+}
+
+message GetRunRequest {
+  string run_id = 1;
+}
+
+message GetRunResponse {
+  RunSummary run = 1;
+  google.protobuf.Value input = 2;
+  // Set once the run succeeded.
+  optional google.protobuf.Value output = 3;
+  // Set once the run failed: why, the step, its attempts and its error.
+  optional google.protobuf.Value error = 4;
+  // The journal, in seq order: every step recorded once.
+  repeated RunStep steps = 5;
+  // Every failed attempt of a step, in seq then failure order.
+  repeated StepAttempt attempts = 6;
+  // Set while the run is queued or running.
+  optional RunTask task = 7;
+  // Set while the run sleeps or waits for an event.
+  optional RunWait wait = 8;
+}
+
+message RunStep {
+  int32 seq = 1;
+  string name = 2;
+  // run, llm, sleep, wait_event or rate.
+  string kind = 3;
+  google.protobuf.Value output = 4;
+  // Tries this step took, the successful one included.
+  int32 attempts = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp finished_at = 7;
+  // Set for kind llm.
+  optional RecordedLlmUsage llm = 8;
+}
+
+message RecordedLlmUsage {
+  string model = 1;
+  int32 input_tokens = 2;
+  int32 output_tokens = 3;
+  // Unset when the model has no configured price.
+  optional double cost_usd = 4;
+}
+
+message StepAttempt {
+  int32 seq = 1;
+  // Which failure of the step this was, from 1.
+  int32 failure = 2;
+  // The error the worker reported: its type, message and whether it was retryable.
+  google.protobuf.Value error = 3;
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp finished_at = 5;
+}
+
+message RunTask {
+  string queue = 1;
+  // When the run may next be claimed: later than now while a retry backs off.
+  google.protobuf.Timestamp run_after = 2;
+  // Claims so far; the fencing token of the current lease.
+  int32 attempt = 3;
+  // Consecutive failures of the run's next step.
+  int32 step_failures = 4;
+  // Set while a worker holds the run.
+  optional google.protobuf.Timestamp lease_expires_at = 5;
+}
+
+message RunWait {
+  // sleep or event.
+  string kind = 1;
+  // When a sleep ends, or an event wait times out; unset for a wait with no timeout.
+  optional google.protobuf.Timestamp wake_at = 2;
+  // For kind event: the event name it waits for.
+  optional string event_name = 3;
 }

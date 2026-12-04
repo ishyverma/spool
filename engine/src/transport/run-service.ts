@@ -1,9 +1,13 @@
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import type { ConnectRouter } from "@connectrpc/connect";
 import { RunService, type TriggerRunRequest } from "@spool/proto/spool/v1/runs_pb";
 import type { Logger } from "pino";
 import type { Sql } from "postgres";
 import { z } from "zod";
+import { RUN_STATUSES } from "../domain/run-status.js";
 import type { AdmissionControl } from "../services/admission.js";
+import { findRuns, getRun, type RunDetail } from "../services/query-runs.js";
+import { MAX_RUNS_PAGE, type RunSummaryRow } from "../store/run-views.js";
 import type { TaskNotifier } from "../services/notifier.js";
 import { sendEvent } from "../services/send-event.js";
 import { triggerRun, type TriggerRunCommand } from "../services/trigger-run.js";
@@ -14,6 +18,7 @@ import {
   parseOrThrow,
   payload,
   text,
+  jsonAsValue,
   valueAsJson,
 } from "./validation.js";
 
@@ -31,6 +36,89 @@ const sendEventSchema = z.object({
   name,
   payload: jsonObject(MAX_PAYLOAD_BYTES),
 });
+
+const listRunsSchema = z.object({
+  tenantId: name.optional(),
+  workflow: name.optional(),
+  status: z.enum(RUN_STATUSES).optional(),
+  pageSize: z.number().int().min(1).max(MAX_RUNS_PAGE).default(50),
+  pageToken: z.uuid().optional(),
+});
+
+const runIdSchema = z.object({ runId: z.uuid() });
+
+function summary(run: RunSummaryRow) {
+  return {
+    runId: run.id,
+    tenantId: run.tenantId,
+    workflow: run.workflow,
+    status: run.status,
+    createdAt: timestampFromDate(run.createdAt),
+    updatedAt: timestampFromDate(run.updatedAt),
+    ...(run.idempotencyKey === null ? {} : { idempotencyKey: run.idempotencyKey }),
+    ...(run.concurrencyKey === null ? {} : { concurrencyKey: run.concurrencyKey }),
+  };
+}
+
+/** A timestamp from inside a JSON part of the run's row, where Postgres wrote it as text. */
+const at = (iso: string) => timestampFromDate(new Date(iso));
+
+function detail(run: RunDetail) {
+  return {
+    run: summary(run),
+    input: jsonAsValue(run.input),
+    ...(run.output === null ? {} : { output: jsonAsValue(run.output) }),
+    ...(run.error === null ? {} : { error: jsonAsValue(run.error) }),
+    steps: run.steps.map((step) => ({
+      seq: step.seq,
+      name: step.name,
+      kind: step.kind,
+      output: jsonAsValue(step.output),
+      attempts: step.attempts,
+      startedAt: at(step.startedAt),
+      ...(step.finishedAt === null ? {} : { finishedAt: at(step.finishedAt) }),
+      ...(step.model === null
+        ? {}
+        : {
+            llm: {
+              model: step.model,
+              inputTokens: step.tokensIn ?? 0,
+              outputTokens: step.tokensOut ?? 0,
+              ...(step.costUsd === null ? {} : { costUsd: step.costUsd }),
+            },
+          }),
+    })),
+    attempts: run.attempts.map((attempt) => ({
+      seq: attempt.seq,
+      failure: attempt.failure,
+      error: jsonAsValue(attempt.error),
+      startedAt: at(attempt.startedAt),
+      finishedAt: at(attempt.finishedAt),
+    })),
+    ...(run.task === null
+      ? {}
+      : {
+          task: {
+            queue: run.task.queue,
+            runAfter: at(run.task.runAfter),
+            attempt: run.task.attempt,
+            stepFailures: run.task.stepFailures,
+            ...(run.task.leaseExpiresAt === null
+              ? {}
+              : { leaseExpiresAt: at(run.task.leaseExpiresAt) }),
+          },
+        }),
+    ...(run.wait === null
+      ? {}
+      : {
+          wait: {
+            kind: run.wait.kind,
+            wakeAt: at(run.wait.wakeAt),
+            ...(run.wait.eventName === null ? {} : { eventName: run.wait.eventName }),
+          },
+        }),
+  };
+}
 
 function parseTriggerRun(request: TriggerRunRequest): TriggerRunCommand {
   const { idempotencyKey, concurrencyKey, ...rest } = parseOrThrow(triggerRunSchema, {
@@ -91,6 +179,31 @@ export function registerRunService(router: ConnectRouter, deps: RunServiceDeps):
         "event received",
       );
       return { eventId: BigInt(result.eventId), resumed: result.resumedRunIds.length };
+    },
+    async listRuns(request) {
+      const { pageSize, pageToken, tenantId, workflow, status } = parseOrThrow(listRunsSchema, {
+        tenantId: request.tenantId,
+        workflow: request.workflow,
+        status: request.status,
+        pageSize: request.pageSize,
+        pageToken: request.pageToken,
+      });
+      const page = await findRuns(deps.sql, {
+        ...(tenantId === undefined ? {} : { tenantId }),
+        ...(workflow === undefined ? {} : { workflow }),
+        ...(status === undefined ? {} : { status }),
+        ...(pageToken === undefined ? {} : { before: pageToken }),
+        limit: pageSize,
+      });
+      const last = page.runs.at(-1);
+      return {
+        runs: page.runs.map(summary),
+        ...(page.more && last !== undefined ? { nextPageToken: last.id } : {}),
+      };
+    },
+    async getRun(request) {
+      const { runId } = parseOrThrow(runIdSchema, { runId: request.runId });
+      return detail(await getRun(deps.sql, runId));
     },
   });
 }

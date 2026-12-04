@@ -43,6 +43,13 @@ export const runs = pgTable(
       "runs_status_check",
       sql`${t.status} IN ('queued','running','sleeping','waiting','succeeded','failed','cancelled')`,
     ),
+    // Run listings, newest first (ids are UUIDv7). Neither index covers status, whose
+    // changes stay HOT updates: tenant_id never changes, and error is set only when a run
+    // fails, so the partial index is the dead-letter view without indexing status (D110).
+    index("runs_tenant").on(t.tenantId, t.id.desc().nullsFirst()),
+    index("runs_failed")
+      .on(t.id.desc().nullsFirst())
+      .where(sql`${t.error} IS NOT NULL`),
   ],
 );
 

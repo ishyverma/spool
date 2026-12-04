@@ -55,6 +55,17 @@ export class StepMismatchError extends SpoolError {
   }
 }
 
+/** No run has this id. Not retryable: runs are never deleted, so it will not appear. */
+export class RunNotFoundError extends SpoolError {
+  override readonly name = "RunNotFoundError";
+  override readonly code = "RUN_NOT_FOUND";
+  override readonly retryable = false;
+
+  constructor() {
+    super("no run has this id");
+  }
+}
+
 /** The engine is at capacity; the same request may succeed after `retryAfterSeconds`. */
 export class OverloadedError extends SpoolError {
   override readonly name = "OverloadedError";

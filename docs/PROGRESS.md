@@ -80,9 +80,11 @@
 
 - M8 step 1c: Prometheus, Grafana and Jaeger in Compose (`make observe`, D109) with a committed Spool dashboard of 20 panels. A test fails when a panel queries a metric the engine does not serve (fails with one renamed). Checked by hand on a separate Compose project: Prometheus scraped the quickstart engine and postgres_exporter; every panel's query returned data after 20 hello runs except the two model-call panels (no model calls); Jaeger showed each run's trace with its steps under the run; Grafana loaded the dashboard and both data sources.
 
+- M8 step 2a: run queries (F16, D110). `RunService.ListRuns` pages runs newest first by tenant, workflow and status; `GetRun` returns a run with its journal, failed attempts, and its task (queue, backoff, lease) or wait, from one statement. Two indexes (migration 0010) serve the listings without sorting and keep status changes HOT (docs/QUERY_PLANS.md). Proven by store tests (pages cover every run once while new runs arrive; filters; the failed view; HOT updates, which fail with an index on status), and over HTTP/1.1 JSON with a run a stream left mid-retry; removing the page lookahead or the NOT_FOUND mapping fails tests.
+
 ## Next
 
-- M8 step 2: a run query API (list with filters, one run with its steps and attempts), cancel, and replay from a chosen step (F14). Then the dashboard (F15, F16), and the Python SDK.
+- M8 step 2b: CancelRun. Then 2c: replay from a chosen step as a new run (F14, D16); then the dashboard (F15, F16), and the Python SDK.
 
 ## Not verified
 

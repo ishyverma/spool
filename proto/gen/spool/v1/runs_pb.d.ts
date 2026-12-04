@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { JsonObject, Message } from "@bufbuild/protobuf";
-import type { Value } from "@bufbuild/protobuf/wkt";
+import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 
 /**
  * Describes the file spool/v1/runs.proto.
@@ -139,6 +139,409 @@ export declare type SendEventResponse = Message<"spool.v1.SendEventResponse"> & 
 export declare const SendEventResponseSchema: GenMessage<SendEventResponse>;
 
 /**
+ * @generated from message spool.v1.RunSummary
+ */
+export declare type RunSummary = Message<"spool.v1.RunSummary"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * @generated from field: string tenant_id = 2;
+   */
+  tenantId: string;
+
+  /**
+   * @generated from field: string workflow = 3;
+   */
+  workflow: string;
+
+  /**
+   * queued, running, sleeping, waiting, succeeded, failed or cancelled.
+   *
+   * @generated from field: string status = 4;
+   */
+  status: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 5;
+   */
+  createdAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp updated_at = 6;
+   */
+  updatedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: optional string idempotency_key = 7;
+   */
+  idempotencyKey?: string | undefined;
+
+  /**
+   * @generated from field: optional string concurrency_key = 8;
+   */
+  concurrencyKey?: string | undefined;
+};
+
+/**
+ * Describes the message spool.v1.RunSummary.
+ * Use `create(RunSummarySchema)` to create a new message.
+ */
+export declare const RunSummarySchema: GenMessage<RunSummary>;
+
+/**
+ * @generated from message spool.v1.ListRunsRequest
+ */
+export declare type ListRunsRequest = Message<"spool.v1.ListRunsRequest"> & {
+  /**
+   * @generated from field: optional string tenant_id = 1;
+   */
+  tenantId?: string | undefined;
+
+  /**
+   * @generated from field: optional string workflow = 2;
+   */
+  workflow?: string | undefined;
+
+  /**
+   * One of the statuses in RunSummary.
+   *
+   * @generated from field: optional string status = 3;
+   */
+  status?: string | undefined;
+
+  /**
+   * From 1 to 200; 50 when unset.
+   *
+   * @generated from field: optional int32 page_size = 4;
+   */
+  pageSize?: number | undefined;
+
+  /**
+   * The next_page_token of the previous page: the runs created before it.
+   *
+   * @generated from field: optional string page_token = 5;
+   */
+  pageToken?: string | undefined;
+};
+
+/**
+ * Describes the message spool.v1.ListRunsRequest.
+ * Use `create(ListRunsRequestSchema)` to create a new message.
+ */
+export declare const ListRunsRequestSchema: GenMessage<ListRunsRequest>;
+
+/**
+ * @generated from message spool.v1.ListRunsResponse
+ */
+export declare type ListRunsResponse = Message<"spool.v1.ListRunsResponse"> & {
+  /**
+   * @generated from field: repeated spool.v1.RunSummary runs = 1;
+   */
+  runs: RunSummary[];
+
+  /**
+   * Set when there may be more runs; pass it as page_token for the next page.
+   *
+   * @generated from field: optional string next_page_token = 2;
+   */
+  nextPageToken?: string | undefined;
+};
+
+/**
+ * Describes the message spool.v1.ListRunsResponse.
+ * Use `create(ListRunsResponseSchema)` to create a new message.
+ */
+export declare const ListRunsResponseSchema: GenMessage<ListRunsResponse>;
+
+/**
+ * @generated from message spool.v1.GetRunRequest
+ */
+export declare type GetRunRequest = Message<"spool.v1.GetRunRequest"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+};
+
+/**
+ * Describes the message spool.v1.GetRunRequest.
+ * Use `create(GetRunRequestSchema)` to create a new message.
+ */
+export declare const GetRunRequestSchema: GenMessage<GetRunRequest>;
+
+/**
+ * @generated from message spool.v1.GetRunResponse
+ */
+export declare type GetRunResponse = Message<"spool.v1.GetRunResponse"> & {
+  /**
+   * @generated from field: spool.v1.RunSummary run = 1;
+   */
+  run?: RunSummary | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Value input = 2;
+   */
+  input?: Value | undefined;
+
+  /**
+   * Set once the run succeeded.
+   *
+   * @generated from field: optional google.protobuf.Value output = 3;
+   */
+  output?: Value | undefined;
+
+  /**
+   * Set once the run failed: why, the step, its attempts and its error.
+   *
+   * @generated from field: optional google.protobuf.Value error = 4;
+   */
+  error?: Value | undefined;
+
+  /**
+   * The journal, in seq order: every step recorded once.
+   *
+   * @generated from field: repeated spool.v1.RunStep steps = 5;
+   */
+  steps: RunStep[];
+
+  /**
+   * Every failed attempt of a step, in seq then failure order.
+   *
+   * @generated from field: repeated spool.v1.StepAttempt attempts = 6;
+   */
+  attempts: StepAttempt[];
+
+  /**
+   * Set while the run is queued or running.
+   *
+   * @generated from field: optional spool.v1.RunTask task = 7;
+   */
+  task?: RunTask | undefined;
+
+  /**
+   * Set while the run sleeps or waits for an event.
+   *
+   * @generated from field: optional spool.v1.RunWait wait = 8;
+   */
+  wait?: RunWait | undefined;
+};
+
+/**
+ * Describes the message spool.v1.GetRunResponse.
+ * Use `create(GetRunResponseSchema)` to create a new message.
+ */
+export declare const GetRunResponseSchema: GenMessage<GetRunResponse>;
+
+/**
+ * @generated from message spool.v1.RunStep
+ */
+export declare type RunStep = Message<"spool.v1.RunStep"> & {
+  /**
+   * @generated from field: int32 seq = 1;
+   */
+  seq: number;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * run, llm, sleep, wait_event or rate.
+   *
+   * @generated from field: string kind = 3;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: google.protobuf.Value output = 4;
+   */
+  output?: Value | undefined;
+
+  /**
+   * Tries this step took, the successful one included.
+   *
+   * @generated from field: int32 attempts = 5;
+   */
+  attempts: number;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp started_at = 6;
+   */
+  startedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp finished_at = 7;
+   */
+  finishedAt?: Timestamp | undefined;
+
+  /**
+   * Set for kind llm.
+   *
+   * @generated from field: optional spool.v1.RecordedLlmUsage llm = 8;
+   */
+  llm?: RecordedLlmUsage | undefined;
+};
+
+/**
+ * Describes the message spool.v1.RunStep.
+ * Use `create(RunStepSchema)` to create a new message.
+ */
+export declare const RunStepSchema: GenMessage<RunStep>;
+
+/**
+ * @generated from message spool.v1.RecordedLlmUsage
+ */
+export declare type RecordedLlmUsage = Message<"spool.v1.RecordedLlmUsage"> & {
+  /**
+   * @generated from field: string model = 1;
+   */
+  model: string;
+
+  /**
+   * @generated from field: int32 input_tokens = 2;
+   */
+  inputTokens: number;
+
+  /**
+   * @generated from field: int32 output_tokens = 3;
+   */
+  outputTokens: number;
+
+  /**
+   * Unset when the model has no configured price.
+   *
+   * @generated from field: optional double cost_usd = 4;
+   */
+  costUsd?: number | undefined;
+};
+
+/**
+ * Describes the message spool.v1.RecordedLlmUsage.
+ * Use `create(RecordedLlmUsageSchema)` to create a new message.
+ */
+export declare const RecordedLlmUsageSchema: GenMessage<RecordedLlmUsage>;
+
+/**
+ * @generated from message spool.v1.StepAttempt
+ */
+export declare type StepAttempt = Message<"spool.v1.StepAttempt"> & {
+  /**
+   * @generated from field: int32 seq = 1;
+   */
+  seq: number;
+
+  /**
+   * Which failure of the step this was, from 1.
+   *
+   * @generated from field: int32 failure = 2;
+   */
+  failure: number;
+
+  /**
+   * The error the worker reported: its type, message and whether it was retryable.
+   *
+   * @generated from field: google.protobuf.Value error = 3;
+   */
+  error?: Value | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp started_at = 4;
+   */
+  startedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp finished_at = 5;
+   */
+  finishedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message spool.v1.StepAttempt.
+ * Use `create(StepAttemptSchema)` to create a new message.
+ */
+export declare const StepAttemptSchema: GenMessage<StepAttempt>;
+
+/**
+ * @generated from message spool.v1.RunTask
+ */
+export declare type RunTask = Message<"spool.v1.RunTask"> & {
+  /**
+   * @generated from field: string queue = 1;
+   */
+  queue: string;
+
+  /**
+   * When the run may next be claimed: later than now while a retry backs off.
+   *
+   * @generated from field: google.protobuf.Timestamp run_after = 2;
+   */
+  runAfter?: Timestamp | undefined;
+
+  /**
+   * Claims so far; the fencing token of the current lease.
+   *
+   * @generated from field: int32 attempt = 3;
+   */
+  attempt: number;
+
+  /**
+   * Consecutive failures of the run's next step.
+   *
+   * @generated from field: int32 step_failures = 4;
+   */
+  stepFailures: number;
+
+  /**
+   * Set while a worker holds the run.
+   *
+   * @generated from field: optional google.protobuf.Timestamp lease_expires_at = 5;
+   */
+  leaseExpiresAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message spool.v1.RunTask.
+ * Use `create(RunTaskSchema)` to create a new message.
+ */
+export declare const RunTaskSchema: GenMessage<RunTask>;
+
+/**
+ * @generated from message spool.v1.RunWait
+ */
+export declare type RunWait = Message<"spool.v1.RunWait"> & {
+  /**
+   * sleep or event.
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * When a sleep ends, or an event wait times out; unset for a wait with no timeout.
+   *
+   * @generated from field: optional google.protobuf.Timestamp wake_at = 2;
+   */
+  wakeAt?: Timestamp | undefined;
+
+  /**
+   * For kind event: the event name it waits for.
+   *
+   * @generated from field: optional string event_name = 3;
+   */
+  eventName?: string | undefined;
+};
+
+/**
+ * Describes the message spool.v1.RunWait.
+ * Use `create(RunWaitSchema)` to create a new message.
+ */
+export declare const RunWaitSchema: GenMessage<RunWait>;
+
+/**
  * Starts and inspects workflow runs.
  *
  * @generated from service spool.v1.RunService
@@ -165,6 +568,28 @@ export declare const RunService: GenService<{
     methodKind: "unary";
     input: typeof SendEventRequestSchema;
     output: typeof SendEventResponseSchema;
+  },
+  /**
+   * Lists runs, newest first, with optional filters; for dashboards and the dead-letter
+   * view (status "failed").
+   *
+   * @generated from rpc spool.v1.RunService.ListRuns
+   */
+  listRuns: {
+    methodKind: "unary";
+    input: typeof ListRunsRequestSchema;
+    output: typeof ListRunsResponseSchema;
+  },
+  /**
+   * One run with everything recorded about it: its journal, every failed attempt, and
+   * what it is waiting for now.
+   *
+   * @generated from rpc spool.v1.RunService.GetRun
+   */
+  getRun: {
+    methodKind: "unary";
+    input: typeof GetRunRequestSchema;
+    output: typeof GetRunResponseSchema;
   },
 }>;
 

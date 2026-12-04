@@ -102,6 +102,16 @@ curl -H 'content-type: application/json' \
 # {"runId":"01a2330f-…","created":true}   sending it again returns the same run with "created":false
 ```
 
+Look at it, or at every run of a tenant, newest first; `status: "failed"` is the dead-letter view:
+
+```sh
+curl -H 'content-type: application/json' -H "authorization: Bearer $(cat ~/.spool-api-key)" \
+  -d '{"runId":"01a2330f-…"}' http://127.0.0.1:7070/spool.v1.RunService/GetRun
+# the run, its input and output, every recorded step, every failed attempt, and its task or wait
+curl -H 'content-type: application/json' -H "authorization: Bearer $(cat ~/.spool-api-key)" \
+  -d '{"tenantId":"acme","status":"failed","pageSize":20}' http://127.0.0.1:7070/spool.v1.RunService/ListRuns
+```
+
 Run it with a worker built on the [TypeScript SDK](sdk-ts/README.md):
 
 ```ts

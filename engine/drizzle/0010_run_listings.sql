@@ -1,0 +1,2 @@
+CREATE INDEX "runs_tenant" ON "runs" USING btree ("tenant_id","id" DESC NULLS FIRST);--> statement-breakpoint
+CREATE INDEX "runs_failed" ON "runs" USING btree ("id" DESC NULLS FIRST) WHERE "runs"."error" IS NOT NULL;
