@@ -3,13 +3,13 @@
 /* eslint-disable */
 
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import { file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_struct, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 
 /**
  * Describes the file spool/v1/runs.proto.
  */
 export const file_spool_v1_runs = /*@__PURE__*/
-  fileDesc("ChNzcG9vbC92MS9ydW5zLnByb3RvEghzcG9vbC52MSLhAQoRVHJpZ2dlclJ1blJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhAKCHdvcmtmbG93GAIgASgJEiUKBWlucHV0GAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlEhwKD2lkZW1wb3RlbmN5X2tleRgEIAEoCUgAiAEBEhIKBXF1ZXVlGAUgASgJSAGIAQESHAoPY29uY3VycmVuY3lfa2V5GAYgASgJSAKIAQFCEgoQX2lkZW1wb3RlbmN5X2tleUIICgZfcXVldWVCEgoQX2NvbmN1cnJlbmN5X2tleSI1ChJUcmlnZ2VyUnVuUmVzcG9uc2USDgoGcnVuX2lkGAEgASgJEg8KB2NyZWF0ZWQYAiABKAgiXQoQU2VuZEV2ZW50UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIoCgdwYXlsb2FkGAMgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCI2ChFTZW5kRXZlbnRSZXNwb25zZRIQCghldmVudF9pZBgBIAEoAxIPCgdyZXN1bWVkGAIgASgFMp8BCgpSdW5TZXJ2aWNlEkkKClRyaWdnZXJSdW4SGy5zcG9vbC52MS5UcmlnZ2VyUnVuUmVxdWVzdBocLnNwb29sLnYxLlRyaWdnZXJSdW5SZXNwb25zZSIAEkYKCVNlbmRFdmVudBIaLnNwb29sLnYxLlNlbmRFdmVudFJlcXVlc3QaGy5zcG9vbC52MS5TZW5kRXZlbnRSZXNwb25zZSIAYgZwcm90bzM", [file_google_protobuf_struct]);
+  fileDesc("ChNzcG9vbC92MS9ydW5zLnByb3RvEghzcG9vbC52MSLhAQoRVHJpZ2dlclJ1blJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhAKCHdvcmtmbG93GAIgASgJEiUKBWlucHV0GAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlEhwKD2lkZW1wb3RlbmN5X2tleRgEIAEoCUgAiAEBEhIKBXF1ZXVlGAUgASgJSAGIAQESHAoPY29uY3VycmVuY3lfa2V5GAYgASgJSAKIAQFCEgoQX2lkZW1wb3RlbmN5X2tleUIICgZfcXVldWVCEgoQX2NvbmN1cnJlbmN5X2tleSI1ChJUcmlnZ2VyUnVuUmVzcG9uc2USDgoGcnVuX2lkGAEgASgJEg8KB2NyZWF0ZWQYAiABKAgiXQoQU2VuZEV2ZW50UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIoCgdwYXlsb2FkGAMgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCI2ChFTZW5kRXZlbnRSZXNwb25zZRIQCghldmVudF9pZBgBIAEoAxIPCgdyZXN1bWVkGAIgASgFIpUCCgpSdW5TdW1tYXJ5Eg4KBnJ1bl9pZBgBIAEoCRIRCgl0ZW5hbnRfaWQYAiABKAkSEAoId29ya2Zsb3cYAyABKAkSDgoGc3RhdHVzGAQgASgJEi4KCmNyZWF0ZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhwKD2lkZW1wb3RlbmN5X2tleRgHIAEoCUgAiAEBEhwKD2NvbmN1cnJlbmN5X2tleRgIIAEoCUgBiAEBQhIKEF9pZGVtcG90ZW5jeV9rZXlCEgoQX2NvbmN1cnJlbmN5X2tleSLJAQoPTGlzdFJ1bnNSZXF1ZXN0EhYKCXRlbmFudF9pZBgBIAEoCUgAiAEBEhUKCHdvcmtmbG93GAIgASgJSAGIAQESEwoGc3RhdHVzGAMgASgJSAKIAQESFgoJcGFnZV9zaXplGAQgASgFSAOIAQESFwoKcGFnZV90b2tlbhgFIAEoCUgEiAEBQgwKCl90ZW5hbnRfaWRCCwoJX3dvcmtmbG93QgkKB19zdGF0dXNCDAoKX3BhZ2Vfc2l6ZUINCgtfcGFnZV90b2tlbiJoChBMaXN0UnVuc1Jlc3BvbnNlEiIKBHJ1bnMYASADKAsyFC5zcG9vbC52MS5SdW5TdW1tYXJ5EhwKD25leHRfcGFnZV90b2tlbhgCIAEoCUgAiAEBQhIKEF9uZXh0X3BhZ2VfdG9rZW4iHwoNR2V0UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAki8QIKDkdldFJ1blJlc3BvbnNlEiEKA3J1bhgBIAEoCzIULnNwb29sLnYxLlJ1blN1bW1hcnkSJQoFaW5wdXQYAiABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSKwoGb3V0cHV0GAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlSACIAQESKgoFZXJyb3IYBCABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWVIAYgBARIgCgVzdGVwcxgFIAMoCzIRLnNwb29sLnYxLlJ1blN0ZXASJwoIYXR0ZW1wdHMYBiADKAsyFS5zcG9vbC52MS5TdGVwQXR0ZW1wdBIkCgR0YXNrGAcgASgLMhEuc3Bvb2wudjEuUnVuVGFza0gCiAEBEiQKBHdhaXQYCCABKAsyES5zcG9vbC52MS5SdW5XYWl0SAOIAQFCCQoHX291dHB1dEIICgZfZXJyb3JCBwoFX3Rhc2tCBwoFX3dhaXQigwIKB1J1blN0ZXASCwoDc2VxGAEgASgFEgwKBG5hbWUYAiABKAkSDAoEa2luZBgDIAEoCRImCgZvdXRwdXQYBCABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSEAoIYXR0ZW1wdHMYBSABKAUSLgoKc3RhcnRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiwKA2xsbRgIIAEoCzIaLnNwb29sLnYxLlJlY29yZGVkTGxtVXNhZ2VIAIgBAUIGCgRfbGxtInIKEFJlY29yZGVkTGxtVXNhZ2USDQoFbW9kZWwYASABKAkSFAoMaW5wdXRfdG9rZW5zGAIgASgFEhUKDW91dHB1dF90b2tlbnMYAyABKAUSFQoIY29zdF91c2QYBCABKAFIAIgBAUILCglfY29zdF91c2QiswEKC1N0ZXBBdHRlbXB0EgsKA3NlcRgBIAEoBRIPCgdmYWlsdXJlGAIgASgFEiUKBWVycm9yGAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlEi4KCnN0YXJ0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCK/AQoHUnVuVGFzaxINCgVxdWV1ZRgBIAEoCRItCglydW5fYWZ0ZXIYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB2F0dGVtcHQYAyABKAUSFQoNc3RlcF9mYWlsdXJlcxgEIAEoBRI5ChBsZWFzZV9leHBpcmVzX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgAiAEBQhMKEV9sZWFzZV9leHBpcmVzX2F0In0KB1J1bldhaXQSDAoEa2luZBgBIAEoCRIwCgd3YWtlX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgAiAEBEhcKCmV2ZW50X25hbWUYAyABKAlIAYgBAUIKCghfd2FrZV9hdEINCgtfZXZlbnRfbmFtZTKjAgoKUnVuU2VydmljZRJJCgpUcmlnZ2VyUnVuEhsuc3Bvb2wudjEuVHJpZ2dlclJ1blJlcXVlc3QaHC5zcG9vbC52MS5UcmlnZ2VyUnVuUmVzcG9uc2UiABJGCglTZW5kRXZlbnQSGi5zcG9vbC52MS5TZW5kRXZlbnRSZXF1ZXN0Ghsuc3Bvb2wudjEuU2VuZEV2ZW50UmVzcG9uc2UiABJDCghMaXN0UnVucxIZLnNwb29sLnYxLkxpc3RSdW5zUmVxdWVzdBoaLnNwb29sLnYxLkxpc3RSdW5zUmVzcG9uc2UiABI9CgZHZXRSdW4SFy5zcG9vbC52MS5HZXRSdW5SZXF1ZXN0Ghguc3Bvb2wudjEuR2V0UnVuUmVzcG9uc2UiAGIGcHJvdG8z", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * Describes the message spool.v1.TriggerRunRequest.
@@ -38,6 +38,76 @@ export const SendEventRequestSchema = /*@__PURE__*/
  */
 export const SendEventResponseSchema = /*@__PURE__*/
   messageDesc(file_spool_v1_runs, 3);
+
+/**
+ * Describes the message spool.v1.RunSummary.
+ * Use `create(RunSummarySchema)` to create a new message.
+ */
+export const RunSummarySchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 4);
+
+/**
+ * Describes the message spool.v1.ListRunsRequest.
+ * Use `create(ListRunsRequestSchema)` to create a new message.
+ */
+export const ListRunsRequestSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 5);
+
+/**
+ * Describes the message spool.v1.ListRunsResponse.
+ * Use `create(ListRunsResponseSchema)` to create a new message.
+ */
+export const ListRunsResponseSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 6);
+
+/**
+ * Describes the message spool.v1.GetRunRequest.
+ * Use `create(GetRunRequestSchema)` to create a new message.
+ */
+export const GetRunRequestSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 7);
+
+/**
+ * Describes the message spool.v1.GetRunResponse.
+ * Use `create(GetRunResponseSchema)` to create a new message.
+ */
+export const GetRunResponseSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 8);
+
+/**
+ * Describes the message spool.v1.RunStep.
+ * Use `create(RunStepSchema)` to create a new message.
+ */
+export const RunStepSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 9);
+
+/**
+ * Describes the message spool.v1.RecordedLlmUsage.
+ * Use `create(RecordedLlmUsageSchema)` to create a new message.
+ */
+export const RecordedLlmUsageSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 10);
+
+/**
+ * Describes the message spool.v1.StepAttempt.
+ * Use `create(StepAttemptSchema)` to create a new message.
+ */
+export const StepAttemptSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 11);
+
+/**
+ * Describes the message spool.v1.RunTask.
+ * Use `create(RunTaskSchema)` to create a new message.
+ */
+export const RunTaskSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 12);
+
+/**
+ * Describes the message spool.v1.RunWait.
+ * Use `create(RunWaitSchema)` to create a new message.
+ */
+export const RunWaitSchema = /*@__PURE__*/
+  messageDesc(file_spool_v1_runs, 13);
 
 /**
  * Starts and inspects workflow runs.

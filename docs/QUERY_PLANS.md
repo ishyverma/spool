@@ -78,3 +78,19 @@ Setup: PostgreSQL 18.7 (Docker, default settings), Apple M3, 20,000 sleeping run
 | Whole statement     |                                                                                                              | 0.99 ms   |
 
 Its cost grows with the batch, not with how many runs are asleep: the index scan reads due waits in wake order and stops at the limit.
+
+## Run listings (`listRuns`, page of 50)
+
+Setup: PostgreSQL 18.7 (Docker, default settings), Apple M3, 200,000 runs over 101 tenants (one of them with 200 runs) and 5 workflows, 1% failed and 9% running, `VACUUM ANALYZE` first. `EXPLAIN (ANALYZE, BUFFERS)` of the statement as `listRuns` writes it, fetching 51 rows.
+
+| Filter                | Plan                                                                         | Buffers | Execution |
+| --------------------- | ---------------------------------------------------------------------------- | ------: | --------- |
+| none                  | Index Scan Backward on `runs_pkey`, stopping at 51                           |       5 | 0.03 ms   |
+| tenant (1% of runs)   | Index Scan on `runs_tenant`, `Index Cond: (tenant_id = …)`                   |      54 | 0.19 ms   |
+| tenant (0.1% of runs) | Index Scan on `runs_tenant`                                                  |      54 | 0.22 ms   |
+| status failed         | Index Scan on the partial `runs_failed` (error IS NOT NULL), status a filter |      53 | 0.13 ms   |
+| status running (9%)   | Index Scan Backward on `runs_pkey`, status a filter                          |      13 | 0.08 ms   |
+
+No plan sorts: each index is in the order the page asks for. The first version of both indexes was `id DESC NULLS LAST`, which `ORDER BY id DESC` (nulls first) cannot use; the failed-runs page then read all 2,000 failed runs and sorted them (2,018 buffers, 13 ms). The indexes are now `DESC NULLS FIRST`, as `tasks_fair` already was.
+
+Neither index covers `status`, so a run's status changes stay HOT updates (D110): at 500 runs/s for 10 s, 97.8–98.0% of updates to `runs` were HOT with the indexes and 96.2–98.1% without them, and throughput was the same. A rare status other than failed, on a large table, scans backward until it fills the page.
