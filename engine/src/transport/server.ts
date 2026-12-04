@@ -11,6 +11,7 @@ import { requireApiKey } from "./auth.js";
 import { errorBoundary } from "./errors.js";
 import { detectProtocol } from "./protocol.js";
 import { registerLimitsService } from "./limits-service.js";
+import { runEventsRoute } from "./run-events.js";
 import { registerRunService } from "./run-service.js";
 import { MAX_PAYLOAD_BYTES } from "./validation.js";
 import { registerWorkerService } from "./worker-service.js";
@@ -21,6 +22,9 @@ import type { RetryPolicy } from "../domain/retry.js";
 
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
 const DEFAULT_PROTOCOL_DETECT_TIMEOUT_MS = 10_000;
+/** How often a run's event stream looks for a change, and how many streams one engine serves. */
+const DEFAULT_EVENT_POLL_INTERVAL_MS = 500;
+const DEFAULT_MAX_EVENT_STREAMS = 1000;
 /** A connection with no traffic for this long is closed (slow or abandoned clients). */
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
 
@@ -57,6 +61,10 @@ export interface ServerOptions {
   readonly maxConnections: number;
   /** Worker streams at once; more are refused with TOO_MANY_STREAMS. */
   readonly maxWorkerStreams: number;
+  /** How often a run's event stream (SSE) looks for a change. Default 500 ms. */
+  readonly eventPollIntervalMs?: number;
+  /** Run event streams (SSE) at once; more are refused with 503. Default 1000. */
+  readonly maxEventStreams?: number;
   /** Prices ctx.llm steps. */
   readonly llmPrices: LlmPrices;
   /** Step reports per transaction, and transactions in progress at once. */
@@ -124,7 +132,21 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     jsonOptions: { alwaysEmitImplicit: true },
   });
 
-  const serve = withMetricsRoute(handler, options.metrics, options.logger);
+  const runEvents = runEventsRoute({
+    sql: options.sql,
+    logger: options.logger,
+    apiKey: options.apiKey,
+    pollIntervalMs: options.eventPollIntervalMs ?? DEFAULT_EVENT_POLL_INTERVAL_MS,
+    maxStreams: options.maxEventStreams ?? DEFAULT_MAX_EVENT_STREAMS,
+    stopping: options.stopping,
+  });
+  const serve = withMetricsRoute(
+    (request, response) => {
+      if (!runEvents(request, response)) handler(request, response);
+    },
+    options.metrics,
+    options.logger,
+  );
   // Neither listens: the front server hands each connection to one of them.
   const http1 = http.createServer(serve);
   http1.setTimeout(idleTimeoutMs);

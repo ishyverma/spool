@@ -156,3 +156,23 @@ export async function getRunDetail(sql: Queryable, runId: string): Promise<RunDe
     WHERE r.id = ${runId}::uuid`;
   return row;
 }
+
+/**
+ * A short text that changes whenever anything GetRun shows about the run changes: its
+ * status, a step recorded, an attempt failed, a claim, a backoff, a sleep or a wait. Cheap
+ * enough to poll per watcher; undefined when there is no such run.
+ *
+ * Plan: primary-key lookups on runs, tasks (run_id unique) and waits, and index-only
+ * counts on the steps and step_attempts primary keys.
+ */
+export async function runFingerprint(sql: Queryable, runId: string): Promise<string | undefined> {
+  const [row] = await sql<{ fingerprint: string }[]>`
+    SELECT concat_ws('|', r.status, r.updated_at,
+             (SELECT count(*) FROM steps WHERE run_id = r.id),
+             (SELECT count(*) FROM step_attempts WHERE run_id = r.id),
+             (SELECT concat_ws(',', t.attempt, t.run_after, t.lease_owner IS NOT NULL)
+              FROM tasks t WHERE t.run_id = r.id),
+             (SELECT w.wake_at FROM waits w WHERE w.run_id = r.id)) AS fingerprint
+    FROM runs r WHERE r.id = ${runId}::uuid`;
+  return row?.fingerprint;
+}
