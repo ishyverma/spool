@@ -1,0 +1,36 @@
+[
+  {
+    "naming": "one-name",
+    "senders": 32,
+    "sent": 13509,
+    "failed": 0,
+    "eventsPerSec": 898.4913655953483,
+    "latencyMs": {
+      "count": 13509,
+      "p50": 35.03754200000003,
+      "p95": 43.273499999999785,
+      "p99": 51.3095830000002,
+      "max": 92.47458300000005
+    },
+    "stored": 13509,
+    "names": 1,
+    "engineErrors": 0
+  },
+  {
+    "naming": "name-per-sender",
+    "senders": 32,
+    "sent": 43323,
+    "failed": 0,
+    "eventsPerSec": 2886.3661393839416,
+    "latencyMs": {
+      "count": 43323,
+      "p50": 10.68041699999958,
+      "p95": 14.459541000000172,
+      "p99": 18.604166000000987,
+      "max": 52.273416
+    },
+    "stored": 43323,
+    "names": 32,
+    "engineErrors": 0
+  }
+]

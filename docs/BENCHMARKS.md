@@ -152,6 +152,18 @@ Every accepted run finished in both.
 
 **Run 1** shows what happens with too few spare slots. The laptop was swapping (4.5 GiB of swap in use after the run, on 8 GiB of memory with 12 worker processes, the engine and Postgres), the likely reason that the triggers' HTTP requests failed or backed up (the failures' errors were not recorded) (302 failed, 37 dropped by the generator), and runs slowed. A slower run holds its slot longer, so more runs were running at once, up to 11,867 of 12,000 slots; a step that finds no free slot waits in the queue, which lengthens its run further. The p99 of 5.8 s between steps is that queueing. Nothing was lost: the queued steps ran once a slot freed. The scenario's fifth of spare slots (D105) is enough on a quiet machine and not on one that swaps.
 
+## Events
+
+`make bench SCENARIO=events BENCH_DURATION_MS=15000` (D106): 32 closed-loop senders call SendEvent for 15 s with no runs waiting, first all on one event name, then each on its own name, each naming on a fresh database and engine. Sending and waiting for one name in one tenant take that name's lock (D84). Three runs at `73e89f7`:
+
+| Run | One name: events/s, p50 / p99 | A name per sender: events/s, p50 / p99 | One name's share | Results                                                                       |
+| --- | ----------------------------- | -------------------------------------- | ---------------: | ----------------------------------------------------------------------------- |
+| 1   | 919, 34.3 ms / 47.8 ms        | 2,948, 10.5 ms / 17.8 ms               |              31% | [run 1](../bench/results/2026-12-04-events/1/2026-12-04-events-73e89f7977dc/) |
+| 2   | 898, 35.0 ms / 51.3 ms        | 2,886, 10.7 ms / 18.6 ms               |              31% | [run 2](../bench/results/2026-12-04-events/2/2026-12-04-events-73e89f7977dc/) |
+| 3   | 950, 32.8 ms / 49.8 ms        | 2,963, 10.5 ms / 17.4 ms               |              32% | [run 3](../bench/results/2026-12-04-events/3/2026-12-04-events-73e89f7977dc/) |
+
+Every answered send was stored, and none failed. **One hot name takes about 920 events a second, a third of what the same senders get across many names**, and a send's p50 round trip goes from 10.5 to 34 ms because it waits for the sends ahead of it. That is the lock doing its job: sends of one name run one transaction at a time (lock, insert, look for waits, commit), so their rate is bounded by one such transaction's length, about 1.1 ms here. Per tenant and name, not globally: a webhook source that sends many names, or many tenants, is not limited by it. Not measured: sends that resolve many waits each, which hold the lock longer.
+
 ## Against the PRD targets
 
 | PRD target                                                | Baseline                                                                                                                                                       | Status                                                           |

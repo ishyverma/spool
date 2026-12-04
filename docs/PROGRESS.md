@@ -105,7 +105,7 @@
 - Events are kept forever: retention is F19 (P2), which D100 left history partitioning for; SendEvent has no idempotency key: a webhook delivered twice stores two events, and a run with two waits for that name could take one copy each.
 - One event that matches many waits ends them all in one statement, with no batch bound.
 - A wait's step records `started_at` when the wait ended, not when it began.
-- Events and waits of one name in one tenant are serialised by a lock, so a very hot event name is a throughput limit: measured for sends with no runs waiting (D106, docs/BENCHMARKS.md, Events), not with many waits resolved per send.
+- Events and waits of one name in one tenant are serialised by a lock, so a very hot event name is a throughput limit: about 920 sends a second on one name against 2,950 across 32 names, with no runs waiting (D106, docs/BENCHMARKS.md, Events), not with many waits resolved per send.
 - No chaos scenario includes event waits yet.
 - `sdk-ts/test/worker.test.ts` "keep a run that outlasts several leases with its first worker" failed once in three full-suite runs on 2026-12-03 (a 600 ms lease with 400 ms of slack lapsed while the chaos tests loaded the CPU); it passed 6 of 6 alone and in two more full runs. Not yet explained beyond CPU contention; watch it in CI.
 - `agent-realistic` gave its target once in two runs: the other, on a swapping laptop, had 302 trigger requests fail and its runs queue for slots (docs/BENCHMARKS.md). The load generator counts failed triggers but does not record why they failed.

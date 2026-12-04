@@ -1,0 +1,3 @@
+08:12:37  one-name: 898 events/s, p50 35.0 ms, p99 51.3 ms, 0 failed
+08:12:53  name-per-sender: 2886 events/s, p50 10.7 ms, p99 18.6 ms, 0 failed
+08:12:53  32 senders: one-name: 898 events/s, p50 35.0 ms, p99 51.3 ms; name-per-sender: 2886 events/s, p50 10.7 ms, p99 18.6 ms; one name gets 31% of the spread rate
