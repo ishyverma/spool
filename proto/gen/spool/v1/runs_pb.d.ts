@@ -183,6 +183,25 @@ export declare type RunSummary = Message<"spool.v1.RunSummary"> & {
    * @generated from field: optional string concurrency_key = 8;
    */
   concurrencyKey?: string | undefined;
+
+  /**
+   * The queue it was triggered on; unset for runs from before runs kept it.
+   *
+   * @generated from field: optional string queue = 9;
+   */
+  queue?: string | undefined;
+
+  /**
+   * For a replay: the run it was replayed from, and the first step it ran again.
+   *
+   * @generated from field: optional string replay_of = 10;
+   */
+  replayOf?: string | undefined;
+
+  /**
+   * @generated from field: optional int32 replay_from = 11;
+   */
+  replayFrom?: number | undefined;
 };
 
 /**
@@ -583,6 +602,67 @@ export declare type CancelRunResponse = Message<"spool.v1.CancelRunResponse"> & 
 export declare const CancelRunResponseSchema: GenMessage<CancelRunResponse>;
 
 /**
+ * @generated from message spool.v1.ReplayRunRequest
+ */
+export declare type ReplayRunRequest = Message<"spool.v1.ReplayRunRequest"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * The first step to run again, from 0 (the whole run) to the number of recorded steps.
+   *
+   * @generated from field: int32 from_seq = 2;
+   */
+  fromSeq: number;
+
+  /**
+   * Defaults to the original run's queue.
+   *
+   * @generated from field: optional string queue = 3;
+   */
+  queue?: string | undefined;
+
+  /**
+   * Makes a retried request return the same replay. Shares the namespace of trigger keys
+   * for the run's tenant and workflow.
+   *
+   * @generated from field: optional string idempotency_key = 4;
+   */
+  idempotencyKey?: string | undefined;
+};
+
+/**
+ * Describes the message spool.v1.ReplayRunRequest.
+ * Use `create(ReplayRunRequestSchema)` to create a new message.
+ */
+export declare const ReplayRunRequestSchema: GenMessage<ReplayRunRequest>;
+
+/**
+ * @generated from message spool.v1.ReplayRunResponse
+ */
+export declare type ReplayRunResponse = Message<"spool.v1.ReplayRunResponse"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * False when the idempotency key returned an earlier replay.
+   *
+   * @generated from field: bool created = 2;
+   */
+  created: boolean;
+};
+
+/**
+ * Describes the message spool.v1.ReplayRunResponse.
+ * Use `create(ReplayRunResponseSchema)` to create a new message.
+ */
+export declare const ReplayRunResponseSchema: GenMessage<ReplayRunResponse>;
+
+/**
  * Starts and inspects workflow runs.
  *
  * @generated from service spool.v1.RunService
@@ -643,6 +723,18 @@ export declare const RunService: GenService<{
     methodKind: "unary";
     input: typeof CancelRunRequestSchema;
     output: typeof CancelRunResponseSchema;
+  },
+  /**
+   * Runs a finished run again from a chosen step, as a new run: the same input, with the
+   * original's steps before from_seq copied into its journal, so a worker returns their
+   * recorded outputs and runs the rest. The original run is left as it was.
+   *
+   * @generated from rpc spool.v1.RunService.ReplayRun
+   */
+  replayRun: {
+    methodKind: "unary";
+    input: typeof ReplayRunRequestSchema;
+    output: typeof ReplayRunResponseSchema;
   },
 }>;
 

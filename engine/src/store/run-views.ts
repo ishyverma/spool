@@ -14,6 +14,9 @@ export interface RunSummaryRow {
   readonly updatedAt: Date;
   readonly idempotencyKey: string | null;
   readonly concurrencyKey: string | null;
+  readonly queue: string | null;
+  readonly replayOf: string | null;
+  readonly replayFrom: number | null;
 }
 
 export interface RunFilter {
@@ -50,7 +53,8 @@ export async function listRuns(sql: Queryable, filter: RunFilter): Promise<RunPa
   const rows = await sql<RunSummaryRow[]>`
     SELECT id, tenant_id AS "tenantId", workflow, status, created_at AS "createdAt",
            updated_at AS "updatedAt", idempotency_key AS "idempotencyKey",
-           concurrency_key AS "concurrencyKey"
+           concurrency_key AS "concurrencyKey", queue, replay_of AS "replayOf",
+           replay_from AS "replayFrom"
     FROM runs
     WHERE true
       ${filter.tenantId === undefined ? empty : sql`AND tenant_id = ${filter.tenantId}`}
@@ -123,7 +127,8 @@ export async function getRunDetail(sql: Queryable, runId: string): Promise<RunDe
   const [row] = await sql<RunDetail[]>`
     SELECT r.id, r.tenant_id AS "tenantId", r.workflow, r.status, r.created_at AS "createdAt",
            r.updated_at AS "updatedAt", r.idempotency_key AS "idempotencyKey",
-           r.concurrency_key AS "concurrencyKey", r.input, r.output, r.error,
+           r.concurrency_key AS "concurrencyKey", r.queue, r.replay_of AS "replayOf",
+           r.replay_from AS "replayFrom", r.input, r.output, r.error,
            coalesce((
              SELECT json_agg(json_build_object(
                       'seq', s.seq, 'name', s.name, 'kind', s.kind, 'output', s.output,

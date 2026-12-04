@@ -113,6 +113,9 @@ curl -H 'content-type: application/json' -H "authorization: Bearer $(cat ~/.spoo
 curl -H 'content-type: application/json' -H "authorization: Bearer $(cat ~/.spool-api-key)" \
   -d '{"runId":"01a2330f-…"}' http://127.0.0.1:7070/spool.v1.RunService/CancelRun
 # {"cancelled":true,"status":"cancelled"}   a worker running it stops at its next heartbeat
+curl -H 'content-type: application/json' -H "authorization: Bearer $(cat ~/.spool-api-key)" \
+  -d '{"runId":"01a2330f-…","fromSeq":2}' http://127.0.0.1:7070/spool.v1.RunService/ReplayRun
+# {"runId":"01a23411-…","created":true}   a new run: steps 0 and 1 copied as recorded, step 2 on run again
 ```
 
 Run it with a worker built on the [TypeScript SDK](sdk-ts/README.md):

@@ -23,6 +23,10 @@ service RunService {
   // learns at its next report or heartbeat (LEASE_LOST) and stops it there. Cancelling a
   // run that already finished changes nothing, and says so.
   rpc CancelRun(CancelRunRequest) returns (CancelRunResponse) {}
+  // Runs a finished run again from a chosen step, as a new run: the same input, with the
+  // original's steps before from_seq copied into its journal, so a worker returns their
+  // recorded outputs and runs the rest. The original run is left as it was.
+  rpc ReplayRun(ReplayRunRequest) returns (ReplayRunResponse) {}
 }
 
 message TriggerRunRequest {
@@ -70,6 +74,11 @@ message RunSummary {
   google.protobuf.Timestamp updated_at = 6;
   optional string idempotency_key = 7;
   optional string concurrency_key = 8;
+  // The queue it was triggered on; unset for runs from before runs kept it.
+  optional string queue = 9;
+  // For a replay: the run it was replayed from, and the first step it ran again.
+  optional string replay_of = 10;
+  optional int32 replay_from = 11;
 }
 
 message ListRunsRequest {
@@ -172,4 +181,21 @@ message CancelRunResponse {
   bool cancelled = 1;
   // The run's status now: cancelled, or the terminal status it already had.
   string status = 2;
+}
+
+message ReplayRunRequest {
+  string run_id = 1;
+  // The first step to run again, from 0 (the whole run) to the number of recorded steps.
+  int32 from_seq = 2;
+  // Defaults to the original run's queue.
+  optional string queue = 3;
+  // Makes a retried request return the same replay. Shares the namespace of trigger keys
+  // for the run's tenant and workflow.
+  optional string idempotency_key = 4;
+}
+
+message ReplayRunResponse {
+  string run_id = 1;
+  // False when the idempotency key returned an earlier replay.
+  bool created = 2;
 }

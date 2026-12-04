@@ -152,3 +152,24 @@ export async function insertSteps(tx: Queryable, steps: readonly NewStep[]): Pro
                 ${steps.map((s) => s.durationMs)}::int[])
          AS s(run_id, seq, name, kind, output, model, tokens_in, tokens_out, cost_usd, duration_ms)`;
 }
+
+/**
+ * Copies `from`'s recorded steps before `beforeSeq` into `to`'s journal, unchanged: a
+ * replay starts with them recorded, so a worker returns their outputs instead of running
+ * them. The copies keep their times, models, tokens and costs.
+ *
+ * Plan: Index Scan on steps_pkey (run_id, seq < beforeSeq).
+ */
+export async function copySteps(
+  tx: Queryable,
+  from: string,
+  to: string,
+  beforeSeq: number,
+): Promise<void> {
+  await tx`
+    INSERT INTO steps (run_id, seq, name, kind, status, output, error, attempts, model,
+                       tokens_in, tokens_out, cost_usd, started_at, finished_at)
+    SELECT ${to}::uuid, seq, name, kind, status, output, error, attempts, model, tokens_in,
+           tokens_out, cost_usd, started_at, finished_at
+    FROM steps WHERE run_id = ${from} AND seq < ${beforeSeq}`;
+}

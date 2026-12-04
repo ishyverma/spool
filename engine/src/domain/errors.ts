@@ -66,6 +66,17 @@ export class RunNotFoundError extends SpoolError {
   }
 }
 
+/** A run that is still in progress cannot be replayed; cancel it or let it finish first. */
+export class RunNotFinishedError extends SpoolError {
+  override readonly name = "RunNotFinishedError";
+  override readonly code = "RUN_NOT_FINISHED";
+  override readonly retryable = false;
+
+  constructor() {
+    super("only a finished run (succeeded, failed or cancelled) can be replayed");
+  }
+}
+
 /** The engine is at capacity; the same request may succeed after `retryAfterSeconds`. */
 export class OverloadedError extends SpoolError {
   override readonly name = "OverloadedError";

@@ -35,10 +35,16 @@ export const runs = pgTable(
      * run's task gets it again.
      */
     concurrencyKey: text("concurrency_key"),
+    /** The queue the run was triggered on; null for runs from before it was kept. */
+    queue: text("queue"),
+    /** For a replay (F14, D16): the run it copied its first steps from, and from which seq. */
+    replayOf: uuid("replay_of"),
+    replayFrom: integer("replay_from"),
     createdAt: instant("created_at").notNull().defaultNow(),
     updatedAt: instant("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    check("runs_replay_check", sql`(${t.replayOf} IS NULL) = (${t.replayFrom} IS NULL)`),
     check(
       "runs_status_check",
       sql`${t.status} IN ('queued','running','sleeping','waiting','succeeded','failed','cancelled')`,

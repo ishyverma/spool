@@ -49,6 +49,7 @@ export async function triggerRun(sql: Sql, command: TriggerRunCommand): Promise<
       input,
       idempotencyKey,
       concurrencyKey,
+      queue,
     });
     await insertTask(tx, { runId, queue, tenantId, workflow, concurrencyKey });
     return { runId, created: true };

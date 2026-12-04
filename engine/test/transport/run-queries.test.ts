@@ -149,3 +149,21 @@ describe("RunService.CancelRun", () => {
     expect(error.code).toBe(Code.NotFound);
   });
 });
+
+describe("RunService.ReplayRun", () => {
+  it("answers FAILED_PRECONDITION for a run still in progress, and INVALID_ARGUMENT for a negative step", async () => {
+    const client = runClient(server.url);
+    const { runId } = await client.triggerRun({
+      tenantId: `t-${randomUUID()}`,
+      workflow: "w",
+      input,
+    });
+
+    const inProgress = await connectErrorOf(client.replayRun({ runId, fromSeq: 0 }));
+    const negative = await connectErrorOf(client.replayRun({ runId, fromSeq: -1 }));
+
+    expect(inProgress.code).toBe(Code.FailedPrecondition);
+    expect(inProgress.metadata.get("spool-error-code")).toBe("RUN_NOT_FINISHED");
+    expect(negative.code).toBe(Code.InvalidArgument);
+  });
+});

@@ -13,6 +13,7 @@ const wireCodes: Readonly<Record<string, Code>> = {
   TOO_MANY_STREAMS: Code.ResourceExhausted,
   TRANSACTION_CONFLICT: Code.Aborted,
   RUN_NOT_FOUND: Code.NotFound,
+  RUN_NOT_FINISHED: Code.FailedPrecondition,
 };
 
 /**
