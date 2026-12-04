@@ -11,14 +11,19 @@ export interface NewRun {
   readonly input: JsonValue;
   readonly idempotencyKey: string | undefined;
   readonly concurrencyKey: string | undefined;
+  readonly queue: string;
+  /** For a replay: the run it copies its first steps from, and the first seq it runs again. */
+  readonly replay?: { readonly of: string; readonly from: number };
 }
 
 export async function insertRun(tx: Queryable, run: NewRun): Promise<string> {
   const [row] = await tx<{ id: string }[]>`
-    INSERT INTO runs (id, tenant_id, workflow, status, input, idempotency_key, concurrency_key)
+    INSERT INTO runs (id, tenant_id, workflow, status, input, idempotency_key, concurrency_key,
+                      queue, replay_of, replay_from)
     VALUES (coalesce(${run.id ?? null}::uuid, uuidv7()), ${run.tenantId}, ${run.workflow},
             'queued', ${jsonb(run.input)}::text::jsonb, ${run.idempotencyKey ?? null},
-            ${run.concurrencyKey ?? null})
+            ${run.concurrencyKey ?? null}, ${run.queue}, ${run.replay?.of ?? null}::uuid,
+            ${run.replay?.from ?? null}::int)
     RETURNING id`;
   if (row === undefined) throw new Error("INSERT ... RETURNING returned no row");
   return row.id;
@@ -66,6 +71,31 @@ export async function cancelRun(tx: Queryable, runId: string): Promise<boolean> 
     UPDATE runs SET status = 'cancelled', updated_at = now()
     WHERE id = ${runId} AND status = ANY(${statusesThatCanBecome("cancelled")}::text[])`;
   return rows.count === 1;
+}
+
+export interface ReplaySource {
+  readonly tenantId: string;
+  readonly workflow: string;
+  readonly status: RunStatus;
+  readonly input: JsonValue;
+  readonly concurrencyKey: string | null;
+  /** Null for a run from before runs kept their queue. */
+  readonly queue: string | null;
+  /** Steps in its journal. */
+  readonly steps: number;
+}
+
+/** What a replay of a run starts from. Plan: primary-key lookups on runs and steps. */
+export async function replaySource(
+  tx: Queryable,
+  runId: string,
+): Promise<ReplaySource | undefined> {
+  const [row] = await tx<ReplaySource[]>`
+    SELECT tenant_id AS "tenantId", workflow, status, input,
+           concurrency_key AS "concurrencyKey", queue,
+           (SELECT count(*)::int FROM steps WHERE run_id = r.id) AS steps
+    FROM runs r WHERE id = ${runId}`;
+  return row;
 }
 
 /** A run's status, or undefined when there is no such run. */

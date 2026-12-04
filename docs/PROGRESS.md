@@ -84,9 +84,11 @@
 
 - M8 step 2b: `RunService.CancelRun` (F14, D111). Proven by service tests (a queued run cancelled once and a repeat answered as already cancelled; a held run's report and completion fenced; a sleeping run never woken; a finished run left alone; a freed concurrency slot announced), 48 cancels racing 48 completions with each settled cleanly, a forced interleaving where an event queues the run while the cancel waits for its lock, and a real SDK worker whose long step is aborted through `ctx.signal` with nothing recorded after it. Locking the run first deadlocks the completion race, and skipping the second delete leaves the event's task behind: both fail tests.
 
+- M8 step 2c: `RunService.ReplayRun` (F14, D16, D112). Proven by service tests (the steps before `from_seq` copied exactly and the original untouched; succeeded and cancelled runs too; the bounds of `from_seq`; a run in progress and an unknown run refused; the queue asked for, the original's, or the default for old runs; admission shedding creating nothing; 20 concurrent replays with one key creating one run; a key reused for another replay refused), and by a real SDK worker: a run failed at its charge step, the code was fixed, and the replay from that step did not fetch again, charged under a new idempotency key and succeeded. Skipping the copy or the finished check fails tests.
+
 ## Next
 
-- M8 step 2c: replay from a chosen step as a new run (F14, D16); then the dashboard (F15, F16), and the Python SDK.
+- M8 step 3: the dashboard (Next.js): run list with filters, run timeline with every step's input, output, error and attempts, cancel and replay buttons, and live updates over SSE (F15, F16). Then the Python SDK.
 
 ## Not verified
 

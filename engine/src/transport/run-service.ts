@@ -9,6 +9,8 @@ import type { EngineMetrics } from "../observability/metrics.js";
 import type { RunTracer } from "../observability/tracing.js";
 import type { AdmissionControl } from "../services/admission.js";
 import { cancelRun } from "../services/cancel-run.js";
+import { replayRun } from "../services/replay-run.js";
+import { MAX_STEPS_PER_RUN } from "../domain/journal.js";
 import { findRuns, getRun, type RunDetail } from "../services/query-runs.js";
 import { MAX_RUNS_PAGE, type RunSummaryRow } from "../store/run-views.js";
 import type { TaskNotifier } from "../services/notifier.js";
@@ -50,6 +52,13 @@ const listRunsSchema = z.object({
 
 const runIdSchema = z.object({ runId: z.uuid() });
 
+const replayRunSchema = z.object({
+  runId: z.uuid(),
+  fromSeq: z.number().int().min(0).max(MAX_STEPS_PER_RUN),
+  queue: name.optional(),
+  idempotencyKey: text(255).optional(),
+});
+
 function summary(run: RunSummaryRow) {
   return {
     runId: run.id,
@@ -60,6 +69,9 @@ function summary(run: RunSummaryRow) {
     updatedAt: timestampFromDate(run.updatedAt),
     ...(run.idempotencyKey === null ? {} : { idempotencyKey: run.idempotencyKey }),
     ...(run.concurrencyKey === null ? {} : { concurrencyKey: run.concurrencyKey }),
+    ...(run.queue === null ? {} : { queue: run.queue }),
+    ...(run.replayOf === null ? {} : { replayOf: run.replayOf }),
+    ...(run.replayFrom === null ? {} : { replayFrom: run.replayFrom }),
   };
 }
 
@@ -225,6 +237,33 @@ export function registerRunService(router: ConnectRouter, deps: RunServiceDeps):
       );
       deps.logger.info({ runId, cancelled: result.cancelled, status: result.status }, "cancel");
       return result;
+    },
+    async replayRun(request) {
+      const command = parseOrThrow(replayRunSchema, {
+        runId: request.runId,
+        fromSeq: request.fromSeq,
+        queue: request.queue,
+        idempotencyKey: request.idempotencyKey,
+      });
+      // A replay adds work to the queue like a trigger, so admission applies to it too.
+      const result = await replayRun(
+        deps.sql,
+        {
+          runId: command.runId,
+          fromSeq: command.fromSeq,
+          queue: command.queue,
+          idempotencyKey: command.idempotencyKey,
+        },
+        (tenantId) => {
+          deps.admission.check(tenantId);
+        },
+      );
+      if (result.created) deps.notifier.claimable(result.queue);
+      deps.logger.info(
+        { runId: result.runId, replayOf: command.runId, fromSeq: command.fromSeq },
+        "run replayed",
+      );
+      return { runId: result.runId, created: result.created };
     },
   });
 }
