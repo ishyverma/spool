@@ -78,9 +78,11 @@
 
 - M8 step 1b: OpenTelemetry traces (D108). With `SPOOL_OTLP_TRACES_URL` set, each run is one trace whose id is the run id, with a root span for the run and a span per recorded step (model, tokens and cost for ctx.llm) and per failed attempt (error status and exception), written after each commit by whichever engine records it. Proven by unit tests on an in-memory exporter (one trace and parent across two engine processes, times, attributes), a real worker's run with a retry (root, two recorded steps and the failed attempt in one trace), and the built engine exporting OTLP/JSON to a local collector and flushing it on SIGTERM; forcing random root ids, dropping any of the three span writes, or skipping the flush each fails a test.
 
+- M8 step 1c: Prometheus, Grafana and Jaeger in Compose (`make observe`, D109) with a committed Spool dashboard of 20 panels. A test fails when a panel queries a metric the engine does not serve (fails with one renamed). Checked by hand on a separate Compose project: Prometheus scraped the quickstart engine and postgres_exporter; every panel's query returned data after 20 hello runs except the two model-call panels (no model calls); Jaeger showed each run's trace with its steps under the run; Grafana loaded the dashboard and both data sources.
+
 ## Next
 
-- M8 step 1c: Prometheus and Grafana in Compose with a committed dashboard; then the run query API with cancel and replay (F14), the dashboard (F15, F16), and the Python SDK.
+- M8 step 2: a run query API (list with filters, one run with its steps and attempts), cancel, and replay from a chosen step (F14). Then the dashboard (F15, F16), and the Python SDK.
 
 ## Not verified
 

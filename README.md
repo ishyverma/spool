@@ -118,7 +118,14 @@ new Worker({ url: "http://127.0.0.1:7070", apiKey, workflows: [research] }).star
 
 Each step runs once and is recorded; if the worker dies, another one replays the recorded steps from the journal and carries on from the first unrecorded one. Workers talk to the engine over one bidirectional stream (`WorkerService.Connect`, HTTP/2 Connect or gRPC; see [`proto/spool/v1/workers.proto`](proto/spool/v1/workers.proto)), so other languages can implement the protocol.
 
-The same port serves Prometheus metrics at `GET /metrics`, without the key: queue depth, schedule lag, claim and step durations, retries, fenced completions, expired leases and model tokens and cost ([D107](docs/DECISIONS.md)).
+The same port serves Prometheus metrics at `GET /metrics`, without the key: queue depth, schedule lag, claim and step durations, retries, fenced completions, expired leases and model tokens and cost ([D107](docs/DECISIONS.md)). Each run is also one OpenTelemetry trace, with a span per step attempt, when `SPOOL_OTLP_TRACES_URL` is set ([D108](docs/DECISIONS.md)).
+
+```sh
+make observe   # Prometheus, Grafana with the Spool dashboard (http://localhost:3000) and Jaeger (http://localhost:16686)
+SPOOL_OTLP_TRACES_URL=http://127.0.0.1:4318/v1/traces make dev   # an engine that sends its traces to that Jaeger
+```
+
+Prometheus scrapes `make dev`'s engine on port 7070 and the quickstart and cluster engines in Compose, which send their traces to Jaeger on their own. The dashboard ([`deploy/observability`](deploy/observability)) shows throughput, queue depth, schedule lag, claim and step durations, retries, failures, fencing, model tokens and cost, engine event loop delay and dead tuples in `tasks`.
 
 ## See it survive `kill -9`
 

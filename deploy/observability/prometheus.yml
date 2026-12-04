@@ -1,0 +1,21 @@
+# Scrapes every engine Compose can run, and `make dev`'s engine on the host. A target that
+# is not running shows as down in Prometheus and is otherwise harmless.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: spool-engine
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["engine:7070"]
+        labels: { deployment: quickstart }
+      - targets: ["engine-1:7070", "engine-2:7070", "engine-3:7070"]
+        labels: { deployment: cluster }
+      - targets: ["host.docker.internal:7070"]
+        labels: { deployment: dev }
+
+  # Dead tuples in tasks and other table statistics (PRD: early warning of bloat).
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]

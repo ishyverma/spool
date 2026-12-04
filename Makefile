@@ -5,7 +5,7 @@ SCENARIO ?= throughput
 
 COMPOSE = docker compose -f deploy/compose.yaml
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello cluster
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello cluster observe
 
 install:
 	pnpm install --frozen-lockfile
@@ -92,3 +92,8 @@ hello:
 # Needs SPOOL_API_KEY in the environment.
 cluster:
 	$(COMPOSE) --profile cluster up -d --build --wait
+
+# Prometheus, Grafana (http://localhost:3000) and Jaeger (http://localhost:16686) beside
+# Postgres; add the quickstart or cluster profile for engines in Docker (deploy/README.md).
+observe:
+	$(COMPOSE) --profile observability up -d --wait
