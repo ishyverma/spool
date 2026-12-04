@@ -1,6 +1,13 @@
 export type { BackoffPolicy } from "./backoff.js";
 export { parseDuration, type Duration } from "./duration.js";
-export type { LlmCall, LlmUsage, StepOptions, WaitOptions, WorkflowContext } from "./context.js";
+export type {
+  LlmCall,
+  LlmStream,
+  LlmUsage,
+  StepOptions,
+  WaitOptions,
+  WorkflowContext,
+} from "./context.js";
 export {
   DisconnectedError,
   LeaseLostError,

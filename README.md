@@ -126,6 +126,19 @@ curl -N -H "authorization: Bearer $(cat ~/.spool-api-key)" http://127.0.0.1:7070
 # data: {"run":{"runId":"01a2330f-…","status":"running",…},"steps":[{"seq":0,"name":"plan",…}],…}
 ```
 
+A model call's text shows up there too, as the model produces it, when the step passes it on ([D114](docs/DECISIONS.md)):
+
+```ts
+const draft = await ctx.llm("draft", async (stream) => {
+  let text = "";
+  for await (const chunk of model.stream(prompt)) {
+    stream.token(chunk); // event: token  data: {"seq":1,"text":"…"}
+    text += chunk;
+  }
+  return { output: text, model: "claude-sonnet-5-5", inputTokens, outputTokens };
+});
+```
+
 Run it with a worker built on the [TypeScript SDK](sdk-ts/README.md):
 
 ```ts

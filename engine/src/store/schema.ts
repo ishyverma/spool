@@ -249,3 +249,21 @@ export const rateBuckets = pgTable(
     check("rate_buckets_refill_check", sql`${t.refillPerSec} > 0`),
   ],
 );
+
+/**
+ * Runs someone is following live, by the engine serving them (D114): engines forward a
+ * ctx.llm call's tokens only for runs in here. Each row expires unless its engine renews
+ * it, so an engine that died leaves nothing behind for long.
+ */
+export const runWatches = pgTable(
+  "run_watches",
+  {
+    runId: uuid("run_id").notNull(),
+    engineId: text("engine_id").notNull(),
+    expiresAt: instant("expires_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.runId, t.engineId] }),
+    index("run_watches_expiry").on(t.expiresAt),
+  ],
+);

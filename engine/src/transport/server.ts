@@ -19,6 +19,8 @@ import type { LlmPrices } from "../domain/llm.js";
 import type { TaskNotifier } from "../services/notifier.js";
 import type { Wakeups } from "../services/wakeups.js";
 import type { RetryPolicy } from "../domain/retry.js";
+import type { TokenHub, TokenRelay } from "../services/live-tokens.js";
+import type { RunWatches } from "../services/run-watches.js";
 
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
 const DEFAULT_PROTOCOL_DETECT_TIMEOUT_MS = 10_000;
@@ -65,6 +67,12 @@ export interface ServerOptions {
   readonly eventPollIntervalMs?: number;
   /** Run event streams (SSE) at once; more are refused with 503. Default 1000. */
   readonly maxEventStreams?: number;
+  /** Live ctx.llm tokens (D114); none turns them off. */
+  readonly live?: {
+    readonly hub: TokenHub;
+    readonly watches: RunWatches;
+    readonly relay: TokenRelay;
+  };
   /** Prices ctx.llm steps. */
   readonly llmPrices: LlmPrices;
   /** Step reports per transaction, and transactions in progress at once. */
@@ -123,6 +131,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         groupCommit: options.groupCommit,
         wakeups: options.wakeups,
         notifier: options.notifier,
+        ...(options.live === undefined ? {} : { relay: options.live.relay }),
       });
     },
     // Outermost first: errors from the key check pass through the boundary untouched.
@@ -139,6 +148,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     pollIntervalMs: options.eventPollIntervalMs ?? DEFAULT_EVENT_POLL_INTERVAL_MS,
     maxStreams: options.maxEventStreams ?? DEFAULT_MAX_EVENT_STREAMS,
     stopping: options.stopping,
+    ...(options.live === undefined
+      ? {}
+      : { live: { hub: options.live.hub, watches: options.live.watches } }),
   });
   const serve = withMetricsRoute(
     (request, response) => {

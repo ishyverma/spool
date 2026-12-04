@@ -16,6 +16,7 @@ import {
   TooManyStreamsError,
 } from "../domain/errors.js";
 import type { EngineMetrics } from "../observability/metrics.js";
+import type { TokenRelay } from "../services/live-tokens.js";
 import type { RunTracer } from "../observability/tracing.js";
 import { TenantTurns, type TaskAssignment } from "../services/claim-tasks.js";
 import { GroupCommit } from "../services/group-commit.js";
@@ -128,6 +129,13 @@ const stepFailureSchema = z.object({
   durationMs: z.number().int().min(0),
 });
 
+const llmTokensSchema = z.object({
+  taskId,
+  attempt: z.number().int().min(1),
+  seq: z.number().int().min(0),
+  text: z.string().max(64 * 1024),
+});
+
 const heartbeatSchema = z.object({
   leases: z.array(z.object({ taskId, attempt })).max(MAX_CLAIM_BATCH),
 });
@@ -156,6 +164,8 @@ export interface WorkerServiceDeps {
   readonly wakeups: Wakeups;
   /** Announces tasks a stream's request made claimable (D98). */
   readonly notifier: TaskNotifier;
+  /** Forwards ctx.llm tokens to live viewers (D114); none in some tests. */
+  readonly relay?: TokenRelay;
 }
 
 function taskMessage(task: TaskAssignment): Response {
@@ -364,6 +374,12 @@ async function answer(
     case "pull":
       session.pull(request.value.count);
       return undefined;
+    case "llmTokens": {
+      // Not answered: live text is best effort. A malformed message is dropped, not fatal.
+      const parsed = llmTokensSchema.safeParse(request.value);
+      if (parsed.success) session.liveTokens(parsed.data);
+      return undefined;
+    }
     case "step": {
       const { requestId } = request.value;
       const context = { taskId: String(request.value.taskId), stepSeq: request.value.seq };

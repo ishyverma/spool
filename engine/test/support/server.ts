@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { startLiveRuns } from "../../src/loops/live-runs.js";
+import { parseTokenPayload, TokenHub, TokenRelay } from "../../src/services/live-tokens.js";
+import { RunWatches } from "../../src/services/run-watches.js";
 import { createClient, type Client, type Interceptor, type Transport } from "@connectrpc/connect";
 import { createConnectTransport, createGrpcTransport } from "@connectrpc/connect-node";
 import { RunService } from "@spool/proto/spool/v1/runs_pb";
@@ -54,10 +58,32 @@ export async function startTestServer(
 ): Promise<RunningServer> {
   const wakeups = new Wakeups();
   const logger = options.logger ?? pino({ level: "silent" });
+  const hub = new TokenHub();
   const listener =
     options.listen === false
       ? undefined
-      : await startTaskListener({ databaseUrl: db.url, wakeups, logger });
+      : await startTaskListener({
+          databaseUrl: db.url,
+          wakeups,
+          logger,
+          onTokens: (payload) => {
+            const tokens = parseTokenPayload(payload);
+            if (tokens !== undefined) hub.deliver(tokens);
+          },
+        });
+  // Live tokens need the listener, as in the engine; a fast refresh keeps tests quick.
+  const live =
+    listener === undefined
+      ? undefined
+      : {
+          hub,
+          watches: new RunWatches(options.sql ?? db.sql, randomUUID(), logger),
+          relay: new TokenRelay((payload) => listener.publishTokens(payload), logger),
+        };
+  const liveRuns =
+    live === undefined
+      ? undefined
+      : startLiveRuns({ sql: options.sql ?? db.sql, ...live, logger, refreshMs: 50 });
   const notifier = new TaskNotifier(
     wakeups,
     (payload) => listener?.publish(payload) ?? Promise.resolve(),
@@ -72,6 +98,7 @@ export async function startTestServer(
       options.admission ?? new AdmissionControl({ maxQueueDepth: 1_000_000, retryAfterSeconds: 1 }),
     metrics: options.metrics ?? createMetrics(),
     ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
+    ...(live === undefined ? {} : { live }),
     eventPollIntervalMs: options.eventPollIntervalMs ?? 50,
     ...(options.maxEventStreams === undefined ? {} : { maxEventStreams: options.maxEventStreams }),
     leaseMs: options.leaseMs ?? 30_000,
@@ -95,6 +122,7 @@ export async function startTestServer(
     url: server.url,
     async close() {
       await server.close();
+      await liveRuns?.stop();
       await listener?.stop();
     },
   };

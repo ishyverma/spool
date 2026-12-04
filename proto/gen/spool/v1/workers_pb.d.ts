@@ -74,6 +74,12 @@ export declare type ConnectRequest = Message<"spool.v1.ConnectRequest"> & {
      */
     value: Throttle;
     case: "throttle";
+  } | {
+    /**
+     * @generated from field: spool.v1.LlmTokens llm_tokens = 10;
+     */
+    value: LlmTokens;
+    case: "llmTokens";
   } | { case: undefined; value?: undefined };
 };
 
@@ -82,6 +88,46 @@ export declare type ConnectRequest = Message<"spool.v1.ConnectRequest"> & {
  * Use `create(ConnectRequestSchema)` to create a new message.
  */
 export declare const ConnectRequestSchema: GenMessage<ConnectRequest>;
+
+/**
+ * Text a model call (ctx.llm) produced so far, for anyone following the run live. Not
+ * answered and not recorded: the engine passes it to the run's event streams when someone
+ * is watching the run and drops it otherwise, and drops it when this stream does not hold
+ * the task's lease for `attempt`. The step's report still carries the stored result.
+ *
+ * @generated from message spool.v1.LlmTokens
+ */
+export declare type LlmTokens = Message<"spool.v1.LlmTokens"> & {
+  /**
+   * @generated from field: int64 task_id = 1;
+   */
+  taskId: bigint;
+
+  /**
+   * @generated from field: int32 attempt = 2;
+   */
+  attempt: number;
+
+  /**
+   * The ctx.llm step producing the text.
+   *
+   * @generated from field: int32 seq = 3;
+   */
+  seq: number;
+
+  /**
+   * At most 64 KiB.
+   *
+   * @generated from field: string text = 4;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message spool.v1.LlmTokens.
+ * Use `create(LlmTokensSchema)` to create a new message.
+ */
+export declare const LlmTokensSchema: GenMessage<LlmTokens>;
 
 /**
  * @generated from message spool.v1.Hello
