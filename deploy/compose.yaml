@@ -47,6 +47,8 @@ services:
       DATABASE_URL: postgres://spool:spool@postgres:5432/spool
       # Required, at least 32 characters; the engine refuses to start without it.
       SPOOL_API_KEY: ${SPOOL_API_KEY:-}
+      # Traces go to Jaeger when the observability profile runs; dropped quietly when not.
+      SPOOL_OTLP_TRACES_URL: http://jaeger:4318/v1/traces
     ports:
       - "127.0.0.1:${SPOOL_ENGINE_PORT:-7070}:7070"
     depends_on:
@@ -78,6 +80,7 @@ services:
       DATABASE_URL: postgres://spool:spool@pgbouncer:5432/spool
       SPOOL_DIRECT_DATABASE_URL: postgres://spool:spool@postgres:5432/spool
       SPOOL_API_KEY: ${SPOOL_API_KEY:-}
+      SPOOL_OTLP_TRACES_URL: http://jaeger:4318/v1/traces
     ports:
       - "127.0.0.1:7071:7070"
     depends_on:
@@ -93,6 +96,7 @@ services:
       DATABASE_URL: postgres://spool:spool@pgbouncer:5432/spool
       SPOOL_DIRECT_DATABASE_URL: postgres://spool:spool@postgres:5432/spool
       SPOOL_API_KEY: ${SPOOL_API_KEY:-}
+      SPOOL_OTLP_TRACES_URL: http://jaeger:4318/v1/traces
     ports:
       - "127.0.0.1:7072:7070"
     depends_on:
@@ -108,6 +112,7 @@ services:
       DATABASE_URL: postgres://spool:spool@pgbouncer:5432/spool
       SPOOL_DIRECT_DATABASE_URL: postgres://spool:spool@postgres:5432/spool
       SPOOL_API_KEY: ${SPOOL_API_KEY:-}
+      SPOOL_OTLP_TRACES_URL: http://jaeger:4318/v1/traces
     ports:
       - "127.0.0.1:7073:7070"
     depends_on:
@@ -115,6 +120,58 @@ services:
         condition: service_healthy
       pgbouncer:
         condition: service_started
+
+  # Observability (`make observe`): Prometheus scraping every engine and postgres_exporter,
+  # Grafana with the Spool dashboard (http://localhost:3000), and Jaeger receiving the
+  # engines' traces (http://localhost:16686). Runs beside `make up`, the quickstart or the
+  # cluster; for `make dev`, start the engine with SPOOL_OTLP_TRACES_URL set (README).
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    # Reaches `make dev`'s engine on the host; Docker Desktop provides the name already.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  postgres-exporter:
+    profiles: [observability]
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    environment:
+      DATA_SOURCE_URI: postgres:5432/spool?sslmode=disable
+      DATA_SOURCE_USER: spool
+      DATA_SOURCE_PASS: spool
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:13.0.14
+    environment:
+      # Local only: anyone reaching the port is an admin, with no login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/spool.json
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+      - jaeger
+
+  jaeger:
+    profiles: [observability]
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
+      # OTLP over HTTP, for an engine on the host (`make dev`).
+      - "127.0.0.1:4318:4318"
 
 volumes:
   postgres-data:
