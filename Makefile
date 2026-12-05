@@ -7,7 +7,7 @@ COMPOSE = docker compose -f deploy/compose.yaml
 # Every package's build but the dashboard's, which only `make dashboard` and CI need.
 BUILD = pnpm -r --filter '!@spool/dashboard' run build
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long demo agent bench quickstart hello cluster observe dashboard py-check py-test
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long chaos-pg-restart demo agent bench quickstart hello cluster observe dashboard py-check py-test
 
 install:
 	pnpm install --frozen-lockfile
@@ -73,6 +73,14 @@ chaos-long:
 	CHAOS_STEP_MIN_MS=100 CHAOS_STEP_MAX_MS=1500 CHAOS_SLEEP_MS=500 pnpm --filter @spool/chaos scenario worker-kill
 	CHAOS_MIN_KILLS=100 pnpm --filter @spool/chaos scenario engine-kill
 	pnpm --filter @spool/chaos scenario zombie
+
+# Restarts `make up`'s Postgres container (docker restart -t 0) 20 times while engines and
+# workers run, then checks every run against the ledger. Anything else using that database,
+# such as `make dev`, sees the outages too.
+chaos-pg-restart:
+	$(BUILD)
+	CHAOS_PG_CONTAINER=$${CHAOS_PG_CONTAINER:-spool-postgres-1} CHAOS_RESTARTS=20 \
+	pnpm --filter @spool/chaos scenario postgres-restart
 
 # The M2 demo: a run loses its worker to kill -9 mid-step and resumes on another worker.
 # Needs `make up`; starts its own engine on a free port.

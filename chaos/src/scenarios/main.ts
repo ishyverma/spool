@@ -1,5 +1,9 @@
 import { killChildrenOnSignals } from "../harness/processes.js";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import postgres from "postgres";
 import { runEngineKill } from "./engine-kill.js";
+import { runPostgresRestart } from "./postgres-restart.js";
 import { runWorkerKill } from "./worker-kill.js";
 import { runZombie } from "./zombie.js";
 
@@ -21,6 +25,27 @@ function summarize(values: readonly number[]): Record<string, number> {
   const sorted = values.toSorted((a, b) => a - b);
   const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
   return { count: sorted.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) };
+}
+
+/**
+ * `docker restart -t 0`: the server is stopped at once and comes back through crash
+ * recovery. Resolves once it accepts connections again.
+ */
+async function restartContainer(container: string, url: string): Promise<void> {
+  await promisify(execFile)("docker", ["restart", "-t", "0", container]);
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    const probe = postgres(url, { max: 1, connect_timeout: 2, onnotice: () => undefined });
+    try {
+      await probe`SELECT 1`;
+      return;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      await probe.end();
+    }
+  }
 }
 
 // Ctrl+C or SIGTERM stops the scenario's engine and workers too.
@@ -90,12 +115,37 @@ if (scenario === "worker-kill") {
     recoveryMs: summarize(result.recoveryMs),
     report: { runs: result.report.runs, effects: result.report.effects },
   };
+} else if (scenario === "postgres-restart") {
+  const container = process.env.CHAOS_PG_CONTAINER ?? "spool-postgres-1";
+  const result = await runPostgresRestart({
+    databaseUrl,
+    restart: () => restartContainer(container, databaseUrl),
+    restarts: setting("CHAOS_RESTARTS", 3),
+    runs: setting("CHAOS_RUNS", 20),
+    steps: setting("CHAOS_STEPS", 6),
+    sleepMs: setting("CHAOS_SLEEP_MS", 100),
+    restartEveryMs: setting("CHAOS_RESTART_EVERY_MS", 1_500),
+    log,
+  });
+  violations = [
+    ...result.report.violations,
+    ...(result.lostSteps > 0 ? [`${String(result.lostSteps)} committed steps lost`] : []),
+    ...(result.enginesDied > 0 ? [`${String(result.enginesDied)} engines died`] : []),
+    ...(result.engineErrors > 0
+      ? [`the engines logged ${String(result.engineErrors)} errors`]
+      : []),
+  ];
+  summary = {
+    ...result,
+    resumeMs: summarize(result.resumeMs),
+    report: { runs: result.report.runs, effects: result.report.effects },
+  };
 } else if (scenario === "zombie") {
   const result = await runZombie({ databaseUrl, log });
   violations = result.report.violations;
   summary = { ...result, report: { runs: result.report.runs, effects: result.report.effects } };
 } else {
-  console.error("usage: main.js worker-kill|engine-kill|zombie");
+  console.error("usage: main.js worker-kill|engine-kill|postgres-restart|zombie");
   process.exit(2);
 }
 
