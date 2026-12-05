@@ -27,12 +27,17 @@ export interface RunningEngine {
   readonly process: JsonProcess;
 }
 
+/** A fresh API key; engines started with the same one act as replicas of one deployment. */
+export function newApiKey(): string {
+  return randomBytes(24).toString("hex");
+}
+
 /** Starts the built engine on a free port with a fresh API key, and waits until it listens. */
 export async function startEngine(
   databaseUrl: string,
   env: Readonly<Record<string, string>> = {},
+  apiKey = newApiKey(),
 ): Promise<RunningEngine> {
-  const apiKey = randomBytes(24).toString("hex");
   const process = new JsonProcess(ENGINE_ENTRY, {
     DATABASE_URL: databaseUrl,
     SPOOL_API_KEY: apiKey,
@@ -48,27 +53,29 @@ export async function startEngine(
 }
 
 /** Lines the engine logged at error level or above: engine faults, never expected. */
-export function engineErrors(engine: RunningEngine): EngineLog[] {
+export function engineErrors(engine: { readonly process: JsonProcess }): EngineLog[] {
   return engine.process.lines.filter(
     (line): line is EngineLog => isEngineLog(line) && line.level >= 50,
   );
 }
 
+/** Where to send API calls: an engine, or a proxy in front of several, and their key. */
+export interface Endpoint {
+  readonly url: string;
+  readonly apiKey: string;
+}
+
 /** Triggers a run over plain HTTP/1.1 JSON, as any client would, and returns its id. */
 export async function triggerRun(
-  engine: RunningEngine,
+  engine: Endpoint,
   workflow: string,
   input: unknown,
+  idempotencyKey = `chaos-${randomUUID()}`,
 ): Promise<string> {
   const response = await fetch(`${engine.url}/spool.v1.RunService/TriggerRun`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${engine.apiKey}` },
-    body: JSON.stringify({
-      tenantId: "chaos",
-      workflow,
-      input,
-      idempotencyKey: `chaos-${randomUUID()}`,
-    }),
+    body: JSON.stringify({ tenantId: "chaos", workflow, input, idempotencyKey }),
   });
   if (!response.ok) {
     throw new Error(`trigger failed: HTTP ${String(response.status)} ${await response.text()}`);

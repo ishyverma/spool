@@ -100,9 +100,11 @@
 
 - Fix in both SDKs: a heartbeat that reported a run's lease lost while the run's completion was in flight stopped the run with a false `LEASE_LOST` warning, though the completion had committed: the engine answers a stream's requests concurrently, and the completion is what deleted the task. A run with a request in flight is now left to that request's reply, which is LEASE_LOST if the lease really was lost. Found as a flaky `keepalive.test.ts` under load; proven by a scripted engine in each SDK that answers the heartbeat before the completion, which fails every time without the fix.
 
+- M9 step 1: `kill -9` an engine replica (`chaos/src/scenarios/engine-kill.ts`, D118). Three engines with one API key behind a round-robin TCP proxy in the harness, standing in for a load balancer; a random engine is killed every 2 s and replaced. Each kill is timed until every run a worker held then moved again. 30 kills on the laptop (372 runs, 2,232 effects, 344 held runs at kills): no violations, recovery p50 159 ms, max 1,178 ms against a 2,150 ms bound (1 s lease + 1 s + 150 ms step); most workers kept their lease by reconnecting through another engine, the rest were reaped and claimed again. The CI version keeps killing until at least one run was taken over that way; with the reaper slowed to 60 s it fails on the bound or the timeout. `make chaos-long` adds 100 engine kills.
+
 ## Next
 
-- M8 is done. M9 per the PRD: the full chaos matrix and a long soak, fixing whatever breaks; then the write-up, demo and v0.2.
+- M9, in order: Postgres restarted mid-load (a real server restart, not killed connections); 500 ms latency and loss between workers and engine through the proxy's toxics; 100 concurrent duplicate triggers across engines; the chaos suite as a short CI job on pull requests and the full one nightly, with a badge; a long soak on the laptop (D23); then the write-up and v0.2.
 
 ## Not verified
 

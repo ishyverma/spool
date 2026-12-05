@@ -64,12 +64,14 @@ test:
 chaos:
 	pnpm exec vitest run stress
 
-# The PRD's long worker-kill run against `make up`'s database: kill -9 a random worker every
-# 2 s, 1,000 times, then check every run against the ledger. About 35 minutes.
+# The PRD's long chaos runs against `make up`'s database: kill -9 a random worker every 2 s,
+# 1,000 times, then an engine replica 100 times, each checked against the ledger. About 40
+# minutes.
 chaos-long:
 	$(BUILD)
 	CHAOS_KILL_EVERY_MS=2000 CHAOS_MIN_KILLS=1000 CHAOS_RUNS=60 CHAOS_STEPS=6 \
 	CHAOS_STEP_MIN_MS=100 CHAOS_STEP_MAX_MS=1500 CHAOS_SLEEP_MS=500 pnpm --filter @spool/chaos scenario worker-kill
+	CHAOS_MIN_KILLS=100 pnpm --filter @spool/chaos scenario engine-kill
 	pnpm --filter @spool/chaos scenario zombie
 
 # The M2 demo: a run loses its worker to kill -9 mid-step and resumes on another worker.
