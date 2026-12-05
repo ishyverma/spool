@@ -70,6 +70,8 @@ Every test runs against a real PostgreSQL 18 in a container (Testcontainers); no
 
 ## Long chaos run
 
+CI runs `chaos/test/` as a job of its own on every push and pull request (`make chaos-ci`, a few minutes); the rest of the suite is `make test-core`, and `make test` runs both. The full version below runs nightly in GitHub Actions (`chaos-nightly.yml`), whose status is the chaos badge on the README.
+
 `make chaos-long` (after `make up`, about 45 minutes) runs the PRD's version of the worker-kill scenario, a `kill -9` every 2 s until 1,000 kills, then 100 engine kills, 200 runs over a faulty network, 200 bursts of 100 duplicate triggers and the zombie scenario, and exits non-zero if the checker finds any violation. Knobs are `CHAOS_*` environment variables (`chaos/src/scenarios/main.ts`). `make chaos-pg-restart` restarts `make up`'s Postgres container 20 times under load; it is separate because it takes down the database for anything else using it.
 
 ## Proving the tests
