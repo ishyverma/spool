@@ -101,10 +101,11 @@
 - Fix in both SDKs: a heartbeat that reported a run's lease lost while the run's completion was in flight stopped the run with a false `LEASE_LOST` warning, though the completion had committed: the engine answers a stream's requests concurrently, and the completion is what deleted the task. A run with a request in flight is now left to that request's reply, which is LEASE_LOST if the lease really was lost. Found as a flaky `keepalive.test.ts` under load; proven by a scripted engine in each SDK that answers the heartbeat before the completion, which fails every time without the fix.
 
 - M9 step 1: `kill -9` an engine replica (`chaos/src/scenarios/engine-kill.ts`, D118). Three engines with one API key behind a round-robin TCP proxy in the harness, standing in for a load balancer, with load-balanced workers and one worker pinned to each engine; a random engine is killed every 2 s and replaced once the lease has run out. Each kill is timed until every run a worker held then moved again. Load-balanced workers keep their lease by reconnecting through another engine; the pinned worker cannot, so its runs are always reaped and claimed elsewhere. 30 kills on the laptop (372 runs, 2,232 effects, 335 held runs at kills, 25 takeovers): no violations, recovery p50 1,151 ms, max 1,225 ms against a 2,150 ms bound (1 s lease + 1 s + 150 ms step). With the reaper slowed to 60 s it fails on the bound or the timeout. `make chaos-long` adds 100 engine kills. A first version without pinned workers failed in CI: every worker there reconnected before its lease ran out, so no takeover ever happened and the test, which required one, timed out.
+- M9 step 2: Postgres restarted mid-load (`chaos/src/scenarios/postgres-restart.ts`). The CI test restarts a Postgres container of its own, on a fixed host port, with `docker restart -t 0` three times while two engines and three workers run; `make chaos-pg-restart` does it 20 times to `make up`'s container. Every step recorded before a restart must still be there after it, the engines must ride the outage out with warnings and no errors, and the checker verifies every run and effect. 10 restarts on the laptop: 200 runs, 1,200 effects, 6,441 steps checked across restarts, none lost; steps were recorded again 16–45 ms after the server accepted connections. Nothing broke: the engine already classified a restarting server (`57P03`) and a refused connection as an outage (D42). Dropping those two codes from the classification fails the test.
 
 ## Next
 
-- M9, in order: Postgres restarted mid-load (a real server restart, not killed connections); 500 ms latency and loss between workers and engine through the proxy's toxics; 100 concurrent duplicate triggers across engines; the chaos suite as a short CI job on pull requests and the full one nightly, with a badge; a long soak on the laptop (D23); then the write-up and v0.2.
+- M9, in order: 500 ms latency and loss between workers and engine through the proxy's toxics; 100 concurrent duplicate triggers across engines; the chaos suite as a short CI job on pull requests and the full one nightly, with a badge; a long soak on the laptop (D23); then the write-up and v0.2.
 
 ## Not verified
 
@@ -128,7 +129,7 @@
 - Traces have no spans for sleeps, event waits or rate-limit waits, and a run in progress has no root span until it ends (D108).
 - `spool_step_duration_seconds` is labelled by step name: a workflow that names steps from data (`search-${i}`) adds a series per name.
 - Any API key holder can complete any task by presenting its owner and attempt (D14 single key).
-- Postgres restarts are simulated by killing connections, not by restarting the server process.
+- During a Postgres outage every claim loop, reaper and waker logs a warning per attempt: 10 restarts of 1–2 s gave 2,690 warnings from two engines. Not rate-limited.
 - Sleeping runs are not counted in the queue depth behind 429s, so many runs waking at once can exceed `SPOOL_MAX_QUEUE_DEPTH` until they drain.
 - A sleep's duration is not checked on replay: changing it in code while a run sleeps does not change when that run wakes.
 - A woken run loses any task priority; none is set yet.
