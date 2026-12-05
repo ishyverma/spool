@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import postgres from "postgres";
 import { runEngineKill } from "./engine-kill.js";
+import { runNetworkFaults } from "./network-faults.js";
 import { runPostgresRestart } from "./postgres-restart.js";
 import { runWorkerKill } from "./worker-kill.js";
 import { runZombie } from "./zombie.js";
@@ -140,12 +141,37 @@ if (scenario === "worker-kill") {
     resumeMs: summarize(result.resumeMs),
     report: { runs: result.report.runs, effects: result.report.effects },
   };
+} else if (scenario === "network-faults") {
+  const result = await runNetworkFaults({
+    databaseUrl,
+    runs: setting("CHAOS_RUNS", 24),
+    steps: setting("CHAOS_STEPS", 4),
+    workers: setting("CHAOS_WORKERS", 3),
+    concurrency: setting("CHAOS_CONCURRENCY", 4),
+    leaseSeconds: setting("CHAOS_LEASE_SECONDS", 10),
+    log,
+  });
+  violations = [
+    ...result.report.violations,
+    ...(result.faulty.stepsPerSecond >= result.clean.stepsPerSecond
+      ? ["throughput did not drop with the faults on: were they applied?"]
+      : []),
+    ...(result.engineErrors > 0 ? [`the engine logged ${String(result.engineErrors)} errors`] : []),
+    ...Object.keys(result.workerWarnings)
+      .filter(
+        (warning) =>
+          !warning.startsWith("the stream to the engine failed") &&
+          warning !== "the engine closed the stream",
+      )
+      .map((warning) => `a worker logged: ${warning}`),
+  ];
+  summary = { ...result, report: { runs: result.report.runs, effects: result.report.effects } };
 } else if (scenario === "zombie") {
   const result = await runZombie({ databaseUrl, log });
   violations = result.report.violations;
   summary = { ...result, report: { runs: result.report.runs, effects: result.report.effects } };
 } else {
-  console.error("usage: main.js worker-kill|engine-kill|postgres-restart|zombie");
+  console.error("usage: main.js worker-kill|engine-kill|postgres-restart|network-faults|zombie");
   process.exit(2);
 }
 

@@ -14,15 +14,27 @@ export interface Toxics {
   /** The chance that a chunk was "lost" and arrives one retransmission timeout late. */
   readonly lossRate: number;
   readonly retransmitMs: number;
-  /** The chance, per chunk, that the connection is reset instead. */
+  /**
+   * The chance, per chunk from the client, that the connection is reset instead. Only the
+   * client's chunks roll it, so every reset cuts off something the client sent: the worst
+   * moment, with a request in flight and its reply never coming.
+   */
   readonly resetRate: number;
 }
 
 export interface Proxy {
   readonly url: string;
   /** Connections accepted so far, and resets injected. */
-  readonly stats: { connections: number; resets: number; refused: number };
+  readonly stats: {
+    connections: number;
+    resets: number;
+    refused: number;
+    /** Socket errors seen on each side, by code: who broke a connection the proxy did not. */
+    errors: Record<string, number>;
+  };
   setToxics(toxics: Toxics | undefined): void;
+  /** Resets the connection of the next chunk any client sends, with or without toxics. */
+  armReset(): void;
   close(): Promise<void>;
 }
 
@@ -39,8 +51,14 @@ export interface Backend {
  */
 export async function startProxy(backends: () => readonly Backend[]): Promise<Proxy> {
   let toxics: Toxics | undefined;
+  let resetArmed = false;
   let next = 0;
-  const stats = { connections: 0, resets: 0, refused: 0 };
+  const errors: Record<string, number> = {};
+  const stats = { connections: 0, resets: 0, refused: 0, errors };
+  const count = (side: string) => (error: NodeJS.ErrnoException) => {
+    const key = `${side} ${error.code ?? error.message}`;
+    errors[key] = (errors[key] ?? 0) + 1;
+  };
   const sockets = new Set<Socket>();
   const timers = new Set<NodeJS.Timeout>();
 
@@ -57,15 +75,18 @@ export async function startProxy(backends: () => readonly Backend[]): Promise<Pr
 
   // One direction of a connection. Each chunk is delivered no earlier than the one before
   // it, so delays never reorder bytes.
-  const pipe = (from: Socket, to: Socket) => {
+  const pipe = (from: Socket, to: Socket, fromClient: boolean) => {
     let lastDelivery = 0;
     from.on("data", (chunk: Buffer) => {
       const faults = toxics;
-      if (faults === undefined && lastDelivery <= Date.now()) {
+      if (faults === undefined && !resetArmed && lastDelivery <= Date.now()) {
         to.write(chunk);
         return;
       }
-      if (faults !== undefined && Math.random() < faults.resetRate) {
+      const reset =
+        fromClient && (resetArmed || (faults !== undefined && Math.random() < faults.resetRate));
+      if (reset) {
+        resetArmed = false;
         stats.resets += 1;
         from.resetAndDestroy();
         to.resetAndDestroy();
@@ -107,13 +128,17 @@ export async function startProxy(backends: () => readonly Backend[]): Promise<Pr
     upstream.on("close", () => sockets.delete(upstream));
     // An engine killed with kill -9 refuses the connection or drops it: the client sees a
     // closed connection and reconnects, which the next round of round robin sends elsewhere.
-    upstream.on("error", () => {
-      stats.refused += 1;
+    upstream.on("error", (error) => {
+      count("engine")(error);
+      if (upstream.bytesRead === 0) stats.refused += 1;
       client.destroy();
     });
-    client.on("error", () => upstream.destroy());
-    pipe(client, upstream);
-    pipe(upstream, client);
+    client.on("error", (error) => {
+      count("client")(error);
+      upstream.destroy();
+    });
+    pipe(client, upstream, true);
+    pipe(upstream, client, false);
   });
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -124,6 +149,9 @@ export async function startProxy(backends: () => readonly Backend[]): Promise<Pr
     stats,
     setToxics(value) {
       toxics = value;
+    },
+    armReset() {
+      resetArmed = true;
     },
     close: () =>
       new Promise((resolve, reject) => {
