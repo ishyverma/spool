@@ -4,7 +4,7 @@
 
 Durable execution for AI agents on plain Postgres.
 
-**Status: 0.1 ([release notes](docs/RELEASE-0.1.md)), early development.** Runs can be triggered and executed by workers over a bidirectional stream: steps are journalled, leases are kept alive by heartbeats and fenced, a run whose worker dies resumes on another worker with its recorded steps, failed steps are retried with backoff until they succeed or the run fails, a run can sleep for up to a year with `ctx.sleep()`, and it can wait for an approval or webhook with `ctx.waitForEvent()`, both without holding a worker. Model calls made with `ctx.llm()` are recorded with their model, tokens, latency and cost. [`examples/agent`](examples/agent/README.md) is a LangGraph-style research agent with a tool loop and a human approval, running on all of it (`make agent`). `make bench SCENARIO=throughput` runs the load harness ([bench](bench/README.md)). The TypeScript SDK runs workflows with `ctx.step()`. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
+**Status: 0.2 ([release notes](docs/RELEASE-0.2.md), [write-up](docs/WRITEUP.md)), early development.** Runs can be triggered and executed by workers over a bidirectional stream: steps are journalled, leases are kept alive by heartbeats and fenced, a run whose worker dies resumes on another worker with its recorded steps, failed steps are retried with backoff until they succeed or the run fails, a run can sleep for up to a year with `ctx.sleep()`, and it can wait for an approval or webhook with `ctx.waitForEvent()`, both without holding a worker. Model calls made with `ctx.llm()` are recorded with their model, tokens, latency and cost. [`examples/agent`](examples/agent/README.md) is a LangGraph-style research agent with a tool loop and a human approval, running on all of it (`make agent`). `make bench SCENARIO=throughput` runs the load harness ([bench](bench/README.md)). The TypeScript SDK runs workflows with `ctx.step()`. See [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md) and the [FAQ](docs/FAQ.md).
 
 ## Quickstart
 
@@ -64,18 +64,18 @@ The worker prints `run sleeping`. Stop it with Ctrl+C during the sleep, run `mak
 
 Measured on a laptop (Apple M3, Postgres 18 in Docker Desktop) with `make bench`; method, raw data, every change's effect and what limits each number: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Measure                                            | Now (`5db3755`)                                                                                                                         | 0.1 baseline                                         |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Sustained throughput, one engine                   | **9,907 steps/s**                                                                                                                       | 484 steps/s                                          |
-| Enqueue-to-start at 50% load                       | **p50 5.1 ms, p99 10.2 ms**                                                                                                             | p50 141 ms, p99 255 ms                               |
-| Step-to-step ack at 50% load                       | p50 5.7 ms, p99 10.5 ms                                                                                                                 | p50 12 ms, p99 37 ms                                 |
-| What limits it                                     | the single engine process (83% of a core at the plateau)                                                                                | one request at a time per worker stream              |
-| Scale-out on one laptop                            | 2 engines: 11,080 steps/s (1.12×); 4 engines lower: one shared machine, and group commit batches thinner per engine                     | not measured                                         |
-| Soak, 7.5 minutes at 50% load                      | no throughput decay; `tasks` under 23 MiB while history grew 14×; tail set by the laptop's swapping (p99 18.6 ms when it swapped least) | not measured                                         |
-| Fairness: 50 small tenants behind a 100k-run burst | start p50 68 ms, p99 494 ms; none shed with the queue full                                                                              | p50 55 s, p99 67 s; a third shed with the queue full |
-| Chaos (CI, every push)                             | `kill -9` of workers mid-run and paused zombie workers: 0 lost steps, 0 duplicate effects                                               | same                                                 |
+| Measure                                            | Now (`5db3755`)                                                                                                                                                                                        | 0.1 baseline                                         |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| Sustained throughput, one engine                   | **9,907 steps/s**                                                                                                                                                                                      | 484 steps/s                                          |
+| Enqueue-to-start at 50% load                       | **p50 5.1 ms, p99 10.2 ms**                                                                                                                                                                            | p50 141 ms, p99 255 ms                               |
+| Step-to-step ack at 50% load                       | p50 5.7 ms, p99 10.5 ms                                                                                                                                                                                | p50 12 ms, p99 37 ms                                 |
+| What limits it                                     | the single engine process (83% of a core at the plateau)                                                                                                                                               | one request at a time per worker stream              |
+| Scale-out on one laptop                            | 2 engines: 11,080 steps/s (1.12×); 4 engines lower: one shared machine, and group commit batches thinner per engine                                                                                    | not measured                                         |
+| Soak, 7.5 minutes at 50% load                      | no throughput decay; `tasks` under 23 MiB while history grew 14×; tail set by the laptop's swapping (p99 18.6 ms when it swapped least)                                                                | not measured                                         |
+| Fairness: 50 small tenants behind a 100k-run burst | start p50 68 ms, p99 494 ms; none shed with the queue full                                                                                                                                             | p50 55 s, p99 67 s; a third shed with the queue full |
+| Chaos (CI, every push; in full nightly)            | workers and engines `kill -9`ed, a zombie, Postgres restarted, 500 ms latency with loss and resets, duplicate triggers: 0 lost steps, 0 duplicate effects ([table](docs/RELEASE-0.2.md#chaos-results)) | worker kills and zombies                             |
 
-Both PRD performance targets are met on this laptop: 2,000 steps/s, and enqueue-to-start p50 under 10 ms and p99 under 50 ms at 50% load. M6 continues with batched heartbeats, several engines behind PgBouncer, and table hygiene, each measured the same way.
+Both PRD performance targets are met on this laptop: 2,000 steps/s, and enqueue-to-start p50 under 10 ms and p99 under 50 ms at 50% load. Not yet measured: the PRD's 60-minute soak at 70% load, and scale-out on separate machines.
 
 ## Run from source
 
@@ -233,7 +233,8 @@ Spool is early software; run it on a private network. What to know before exposi
 ```sh
 make lint typecheck test
 make chaos   # only the fault-injection tests, including kill -9 and zombie workers
-make chaos-long  # the PRD's long run: kill -9 a worker every 2 s, 1,000 times (about 35 min)
+make chaos-ci    # the six chaos scenarios at CI length (a few minutes)
+make chaos-long  # the PRD's long runs: 1,000 worker kills, 100 engine kills and more (about 45 min)
 make demo    # the kill -9 demo against `make up`'s database
 make down
 ```
