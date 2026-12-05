@@ -7,7 +7,7 @@ COMPOSE = docker compose -f deploy/compose.yaml
 # Every package's build but the dashboard's, which only `make dashboard` and CI need.
 BUILD = pnpm -r --filter '!@spool/dashboard' run build
 
-.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test chaos chaos-long chaos-pg-restart demo agent bench quickstart hello cluster observe dashboard py-check py-test
+.PHONY: install up down migrate generate proto check-generated build dev lint typecheck test test-core chaos chaos-ci chaos-long chaos-pg-restart demo agent bench quickstart hello cluster observe dashboard py-check py-test
 
 install:
 	pnpm install --frozen-lockfile
@@ -58,6 +58,15 @@ typecheck:
 
 test:
 	pnpm test
+
+# Everything but the process-level chaos scenarios, which CI runs as a job of their own.
+test-core:
+	pnpm exec vitest run --exclude 'chaos/test/**'
+
+# The PRD's short chaos suite (chaos/test/, a few minutes): workers and engines killed with
+# kill -9, a zombie, Postgres restarted, a faulty network and duplicate triggers.
+chaos-ci:
+	pnpm exec vitest run chaos/test
 
 # The fault-injection tests alone (docs/TESTING.md): database connections killed mid-flight,
 # workers killed with kill -9 and paused past their lease, each checked against a ledger.

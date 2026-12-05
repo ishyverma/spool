@@ -25,7 +25,7 @@ jobs:
       - run: make check-generated
       - run: make lint
       - run: make typecheck
-      - run: make test
+      - run: make test-core
       - run: make py-check
       - run: cd sdk-py && uv run pytest
       - run: pnpm --filter @spool/dashboard build
@@ -33,3 +33,19 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
       # The quickstart's engine image must keep building.
       - run: docker build -f deploy/Dockerfile -t spool-engine:ci .
+
+  # The PRD's short chaos suite on every push and pull request: workers and engines killed,
+  # a zombie, Postgres restarted, a faulty network and duplicate triggers, each checked
+  # against the ledger. The full version runs nightly (chaos-nightly.yml).
+  chaos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: make install
+      - run: make chaos-ci
