@@ -66,12 +66,16 @@ interface HeldRun {
 
 /**
  * PRD chaos scenario: `kill -9` an engine replica. Several engines share the database and
- * one API key behind a round-robin proxy (the load balancer); workers and clients talk to
- * the proxy. At an interval a random engine is killed and a new one started in its place.
+ * one API key behind a round-robin proxy (the load balancer); clients and most workers
+ * talk to that proxy. Each engine also has one worker pinned to it, as a worker deployed
+ * beside its engine would be, which can reach only that engine's slot. At an interval a
+ * random engine is killed, and its replacement starts only after the lease has run out.
+ *
  * Each kill is timed: every run a worker held at that moment must move again within the
- * lease plus 1 s (plus its step's own time), whether its worker reconnected through another
- * engine or its lease expired and another engine's reaper and claims took it over. Every
- * run must still finish exactly once, which the checker verifies against the ledger.
+ * lease plus 1 s (plus its step's own time). Load-balanced workers reconnect through another
+ * engine and keep their leases; the pinned worker cannot, so its runs are always taken over
+ * by another engine's reaper and claims. Every run must still finish exactly once, which
+ * the checker verifies against the ledger.
  */
 export async function runEngineKill(options: EngineKillOptions): Promise<EngineKillResult> {
   const engineCount = options.engines ?? 3;
@@ -85,8 +89,9 @@ export async function runEngineKill(options: EngineKillOptions): Promise<EngineK
   const leaseSeconds = options.leaseSeconds ?? 1;
   const log = options.log ?? (() => undefined);
   const boundMs = leaseSeconds * 1000 + 1000 + stepMs[1];
-  // As many runs at a time as there are slots, so a run that loses its worker never waits
-  // behind a backlog for a free slot: the time measured is the takeover, not queueing.
+  // As many runs at a time as the load-balanced workers have slots, so a run taken from a
+  // pinned worker never waits behind a backlog for a free slot: the time measured is the
+  // takeover, not queueing.
   const batch = workers * concurrency;
 
   const sql = postgres(options.databaseUrl, { max: 2, onnotice: () => undefined });
@@ -102,6 +107,7 @@ export async function runEngineKill(options: EngineKillOptions): Promise<EngineK
   const processes: JsonProcess[] = [];
   let ledger: Ledger | undefined;
   let proxy: Proxy | undefined;
+  const slotProxies: Proxy[] = [];
   const startOne = async () => {
     const engine = await startEngine(options.databaseUrl, engineEnv, apiKey);
     processes.push(engine.process);
@@ -124,19 +130,23 @@ export async function runEngineKill(options: EngineKillOptions): Promise<EngineK
       if (isLaterAttempt(line) && nonSleeping.has(line.runId)) takenOver.add(line.runId);
     };
     const live: JsonProcess[] = [];
-    for (let i = 0; i < workers; i++) {
+    const addWorker = (name: string, url: string) => {
       const worker = spawnWorker(
-        `worker-${String(i + 1)}`,
-        {
-          engine: endpoint,
-          ledgerUrl: ledger.url,
-          stepMs,
-          concurrency,
-        },
+        name,
+        { engine: { url, apiKey }, ledgerUrl: ledger?.url ?? "", stepMs, concurrency },
         watchAttempts,
       );
       live.push(worker);
       processes.push(worker);
+    };
+    for (let i = 0; i < workers; i++) addWorker(`worker-${String(i + 1)}`, proxy.url);
+    for (let slot = 0; slot < engineCount; slot++) {
+      const slotProxy = await startProxy(() => {
+        const engine = engines[slot];
+        return engine?.process.isRunning === true ? [backendOf(engine.url)] : [];
+      });
+      slotProxies.push(slotProxy);
+      addWorker(`pinned-${String(slot + 1)}`, slotProxy.url);
     }
 
     const runIds: string[] = [];
@@ -177,10 +187,13 @@ export async function runEngineKill(options: EngineKillOptions): Promise<EngineK
       victim.process.signal("SIGKILL");
       const killedAt = Date.now();
       await victim.process.exited;
-      // The replacement starts while the others take over; nothing waits for it.
-      const replacement = startOne().then((engine) => {
-        engines[slot] = engine;
-      });
+      // The replacement starts once the lease has run out, so the pinned worker's runs
+      // can only be taken over by the other engines.
+      const replacement = pause(leaseSeconds * 1000 + 500)
+        .then(startOne)
+        .then((engine) => {
+          engines[slot] = engine;
+        });
       const recovered = await waitForMovement(sql, held, killedAt, boundMs * 3);
       await replacement;
       heldAtKills += held.length;
@@ -211,6 +224,7 @@ export async function runEngineKill(options: EngineKillOptions): Promise<EngineK
     for (const process of processes) process.signal("SIGKILL");
     await Promise.all(processes.map((p) => p.exited));
     await proxy?.close();
+    for (const slotProxy of slotProxies) await slotProxy.close();
     await sql.end();
     await ledger?.close();
   }
