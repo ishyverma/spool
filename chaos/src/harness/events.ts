@@ -24,6 +24,8 @@ export type WorkerEvent =
       readonly message: string;
       /** The SDK's stable code for why a run stopped, when the line has one. */
       readonly code?: string;
+      /** The message of the error the line was about, if any. */
+      readonly error?: string;
     }
   | { readonly event: "stopped"; readonly worker: string };
 

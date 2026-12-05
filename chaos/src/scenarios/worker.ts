@@ -24,7 +24,15 @@ const log =
   (level: string) =>
   (fields: object, message: string): void => {
     const code = "code" in fields && typeof fields.code === "string" ? fields.code : undefined;
-    emit({ event: "log", worker: name, level, message, ...(code === undefined ? {} : { code }) });
+    const error = "err" in fields && fields.err instanceof Error ? fields.err.message : undefined;
+    emit({
+      event: "log",
+      worker: name,
+      level,
+      message,
+      ...(code === undefined ? {} : { code }),
+      ...(error === undefined ? {} : { error }),
+    });
   };
 const logger: Logger = {
   debug: () => undefined,
