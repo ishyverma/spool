@@ -2,6 +2,7 @@ import { killChildrenOnSignals } from "../harness/processes.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import postgres from "postgres";
+import { runDuplicateTrigger } from "./duplicate-trigger.js";
 import { runEngineKill } from "./engine-kill.js";
 import { runNetworkFaults } from "./network-faults.js";
 import { runPostgresRestart } from "./postgres-restart.js";
@@ -166,12 +167,29 @@ if (scenario === "worker-kill") {
       .map((warning) => `a worker logged: ${warning}`),
   ];
   summary = { ...result, report: { runs: result.report.runs, effects: result.report.effects } };
+} else if (scenario === "duplicate-trigger") {
+  const result = await runDuplicateTrigger({
+    databaseUrl,
+    rounds: setting("CHAOS_ROUNDS", 20),
+    concurrent: setting("CHAOS_CONCURRENT", 100),
+    killEvery: setting("CHAOS_KILL_EVERY", 2),
+    log,
+  });
+  violations = [
+    ...result.violations,
+    ...(result.engineErrors > 0
+      ? [`the engines logged ${String(result.engineErrors)} errors`]
+      : []),
+  ];
+  summary = { ...result, violations: result.violations.length };
 } else if (scenario === "zombie") {
   const result = await runZombie({ databaseUrl, log });
   violations = result.report.violations;
   summary = { ...result, report: { runs: result.report.runs, effects: result.report.effects } };
 } else {
-  console.error("usage: main.js worker-kill|engine-kill|postgres-restart|network-faults|zombie");
+  console.error(
+    "usage: main.js worker-kill|engine-kill|postgres-restart|network-faults|duplicate-trigger|zombie",
+  );
   process.exit(2);
 }
 

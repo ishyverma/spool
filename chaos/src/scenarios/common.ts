@@ -67,13 +67,15 @@ export async function triggerRetrying(
   endpoint: Endpoint,
   workflow: string,
   input: unknown,
+  key = `chaos-${randomUUID()}`,
   attempts = 50,
+  onFailure: (error: unknown) => void = () => undefined,
 ): Promise<string> {
-  const key = `chaos-${randomUUID()}`;
   for (let attempt = 1; ; attempt++) {
     try {
       return await triggerRun(endpoint, workflow, input, key);
     } catch (error) {
+      onFailure(error);
       if (attempt >= attempts) throw error;
       await pause(100);
     }
