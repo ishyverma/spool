@@ -23,7 +23,7 @@ import {
  * (PRD "Observability"). Spans are written from what the engine records, after each
  * commit, so workers need no tracing of their own and a rolled-back report leaves no span.
  *
- * A run's trace id is its run id, and its root span id is derived from it (D108): every
+ * A run's trace id is its run id, and its root span id is derived from it: every
  * engine process, attempt and worker writes into the same trace without passing a context
  * along, and a step recorded hours before its run ends still has its parent.
  */

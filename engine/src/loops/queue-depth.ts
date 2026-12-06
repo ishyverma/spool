@@ -22,7 +22,7 @@ export interface QueueDepthMonitor {
 
 /**
  * Keeps admission control's queue depth and the queue depth gauge current, and while the queue is full, the tasks
- * each tenant holds (D102): a second query, run only then. The first measurement happens
+ * each tenant holds: a second query, run only then. The first measurement happens
  * before this returns, so an engine never serves traffic on a guess and fails fast when
  * the database is unusable. Later failures are logged and the last value kept.
  */

@@ -16,7 +16,7 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
  * first step, parks while sleeping or waiting, and goes back to queued when it wakes. A
  * queued run may park at once: its first step, or the first after a wake, can be a sleep
  * or a wait.
- * Terminal statuses have no way out: replaying a failed run creates a new run (D16).
+ * Terminal statuses have no way out: replaying a failed run creates a new run.
  */
 const TRANSITIONS: Readonly<Record<RunStatus, readonly RunStatus[]>> = {
   queued: ["running", "sleeping", "waiting", "succeeded", "failed", "cancelled"],

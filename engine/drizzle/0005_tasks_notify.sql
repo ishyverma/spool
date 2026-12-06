@@ -1,4 +1,4 @@
--- Wake-ups for claimers (D95): every statement that leaves tasks claimable now (a trigger, a
+-- Wake-ups for claimers: every statement that leaves tasks claimable now (a trigger, a
 -- wake, an event, a released lease) notifies the channel spool_tasks with each affected
 -- queue, once per statement and queue; Postgres also folds identical notifications within a
 -- transaction into one. Delivery happens at commit, so a claimer never wakes to a task it

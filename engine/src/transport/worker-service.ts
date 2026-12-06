@@ -158,13 +158,13 @@ export interface WorkerServiceDeps {
   readonly maxWorkerStreams: number;
   /** Prices ctx.llm steps. */
   readonly llmPrices: LlmPrices;
-  /** Step reports per transaction, and transactions in progress at once (D94). */
+  /** Step reports per transaction, and transactions in progress at once. */
   readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
-  /** Where idle streams wait for work (D95). */
+  /** Where idle streams wait for work. */
   readonly wakeups: Wakeups;
-  /** Announces tasks a stream's request made claimable (D98). */
+  /** Announces tasks a stream's request made claimable. */
   readonly notifier: TaskNotifier;
-  /** Forwards ctx.llm tokens to live viewers (D114); none in some tests. */
+  /** Forwards ctx.llm tokens to live viewers; none in some tests. */
   readonly relay?: TokenRelay;
 }
 

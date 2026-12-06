@@ -22,7 +22,7 @@ export type StepReportOutcome =
   | { readonly kind: "too_many_steps" };
 
 /**
- * Decides what a step report means for the journal. Steps run strictly in sequence (D15),
+ * Decides what a step report means for the journal. Steps run strictly in sequence,
  * so a report is either the next step, a repeat of a recorded one, or a client error.
  * A recorded step is never overwritten: replay must return exactly what ran.
  */

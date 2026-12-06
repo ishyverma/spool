@@ -60,7 +60,7 @@ const environment = z.object({
   SPOOL_RETRY_BASE_MS: integer(1, 3_600_000, 1000),
   /** No retry of a failed step waits longer than this. */
   SPOOL_RETRY_CAP_MS: integer(1, 86_400_000, 600_000),
-  /** A run whose lease expires this many times in a row without progress fails (D9). */
+  /** A run whose lease expires this many times in a row without progress fails. */
   SPOOL_MAX_LEASE_EXPIRIES: integer(1, 100, 5),
   /** TCP connections one engine holds at once; the rest are closed on arrival. */
   SPOOL_MAX_CONNECTIONS: integer(1, 1_000_000, 10_000),

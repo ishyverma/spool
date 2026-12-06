@@ -8,7 +8,7 @@ export const WATCH_RENEW_MS = 10_000;
 
 /**
  * The runs this engine's event streams follow, kept in run_watches so every engine knows
- * whose tokens to forward (D114). Counted per run, so two viewers of one run on this engine
+ * whose tokens to forward. Counted per run, so two viewers of one run on this engine
  * share a row, which goes when the last of them leaves.
  */
 export class RunWatches {

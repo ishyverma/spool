@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { NonRetryableError } from "@spool/sdk";
+import { NonRetryableError } from "spool-sdk";
 import { SEARCH_TOOL } from "./tools.js";
 
 type MessageParam = Anthropic.Beta.BetaMessageParam;

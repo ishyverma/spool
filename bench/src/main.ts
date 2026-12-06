@@ -190,7 +190,7 @@ if (scenario === "throughput") {
   );
   log(`results in ${directory}`);
 } else if (scenario === "events") {
-  // D84: sending events of one name is serialised by its lock; measure that against a name per sender.
+  // Sending events of one name is serialised by its lock; measure that against a name per sender.
   const senders = number("BENCH_EVENT_SENDERS", 32);
   const results: EventsResult[] = [];
   for (const naming of ["one-name", "name-per-sender"] as const) {

@@ -30,7 +30,7 @@ export interface WaitForEventDeps {
   readonly leaseMs: number;
   /**
    * Told the run's queue after the commit when the lease this ended had a concurrency key,
-   * so a stream waiting on that key's limit hears that a slot came free (D103).
+   * so a stream waiting on that key's limit hears that a slot came free.
    */
   readonly slotFreed?: (queue: string) => void;
 }
@@ -41,7 +41,7 @@ export type WaitOutcome = "received" | "waiting";
 /**
  * Starts a wait for an event (F9), in one transaction (invariant 3). Fences the lease and
  * takes the event name's lock, so an event sent at the same moment is either seen here or
- * sees this wait (D84). If a matching event arrived since the run started and the run has
+ * sees this wait. If a matching event arrived since the run started and the run has
  * not taken it, the wait's step is recorded with it and the task goes straight back to the
  * queue; otherwise the task is given up and the run waits until an event or the timeout
  * ends the wait. Either way the worker stops the run and the next attempt replays the step.

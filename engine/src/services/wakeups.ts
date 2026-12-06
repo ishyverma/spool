@@ -3,7 +3,7 @@ interface Waiter {
 }
 
 /**
- * Where an engine's idle worker streams wait for work (D95). A notification for a queue,
+ * Where an engine's idle worker streams wait for work. A notification for a queue,
  * from Postgres LISTEN, wakes the stream on that queue that has waited longest, and only
  * that one: waking every idle stream would send them all to claim the same task, and all
  * but one would find nothing. A stream that claims a full batch passes the wake on, so a

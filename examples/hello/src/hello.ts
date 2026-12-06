@@ -1,4 +1,4 @@
-import { workflow } from "@spool/sdk";
+import { workflow } from "spool-sdk";
 
 /** The quickstart workflow: two steps around a sleep, so a restart mid-run is easy to try. */
 export const hello = workflow("hello", async (ctx, input: { name: string }) => {

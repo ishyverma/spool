@@ -14,7 +14,7 @@ const MAX_BATCHES_PER_SWEEP = 20;
 
 export interface ReaperOptions {
   readonly sql: Queryable;
-  /** Told when leases went back to the queue, so idle streams can claim them (D98). */
+  /** Told when leases went back to the queue, so idle streams can claim them. */
   readonly onClaimable?: () => void;
   readonly intervalMs: number;
   readonly metrics: EngineMetrics;
@@ -24,7 +24,7 @@ export interface ReaperOptions {
   /** Leases released per statement; defaults to the claim batch cap. */
   readonly batchSize?: number;
   /**
-   * The lease-expiry cap (D9): a run whose lease expires this many times in a row without a
+   * The lease-expiry cap: a run whose lease expires this many times in a row without a
    * step recorded is failed instead of requeued. The engine always sets it; without it
    * (tests of the release itself) every expired lease is requeued.
    */

@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.16.0",
-    "@spool/sdk": "workspace:*"
+    "spool-sdk": "workspace:*"
   },
   "devDependencies": {
     "pino": "10.4.0"

@@ -1,4 +1,4 @@
-import { workflow, type WorkflowContext } from "@spool/sdk";
+import { workflow, type WorkflowContext } from "spool-sdk";
 import type { WorkerEvent } from "../harness/events.js";
 import { recordEffect } from "../harness/ledger.js";
 import { WORKFLOW, type StepName } from "./steps.js";

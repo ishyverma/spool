@@ -34,7 +34,7 @@ export interface ReplayRunResult {
  * Replays a finished run from a chosen step (F14) as a new run, in one transaction: the
  * same tenant, workflow and input, with the original's steps before `fromSeq` copied into
  * its journal, and a task to run the rest. The original is untouched, so its journal stays
- * append-only (invariant 4, D16), and the new run's steps get new idempotency keys
+ * append-only (invariant 4), and the new run's steps get new idempotency keys
  * (`run_id:seq`): replaying a step runs its side effects again, which is what a replay is
  * for.
  */

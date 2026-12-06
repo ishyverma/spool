@@ -9,8 +9,8 @@ export interface AdmissionOptions {
 /**
  * Decides whether to accept new runs, from a queue depth measured in the background
  * (invariant 9). Below the limit every tenant is admitted. Once the queue is full, only
- * the tenants holding at least an equal share of the limit are shed (D102): one tenant's
- * burst fills the queue for itself, not for everyone, which fair claims (D101) cannot fix
+ * the tenants holding at least an equal share of the limit are shed: one tenant's
+ * burst fills the queue for itself, not for everyone, which fair claims cannot fix
  * on their own because a shed trigger never reaches the queue.
  *
  * The limit is soft. Between measurements it can be exceeded by one interval's triggers;

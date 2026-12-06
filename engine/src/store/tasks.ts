@@ -56,9 +56,9 @@ interface LimitedCandidate {
 }
 
 /**
- * Leases runnable tasks to `owner`, taking turns across tenants (F12, D101), so one
+ * Leases runnable tasks to `owner`, taking turns across tenants (F12), so one
  * tenant's backlog of any depth cannot starve the others, and never past a concurrency
- * limit (F10, D103). Expiry uses the database clock, so engine clock skew cannot shorten
+ * limit (F10). Expiry uses the database clock, so engine clock skew cannot shorten
  * or extend a lease.
  *
  * The claim visits up to `limit` tenants that have queued tasks, in tenant order starting
@@ -76,7 +76,7 @@ interface LimitedCandidate {
  * tenant's tasks come from an Index Scan on tasks_fair with run_after as an index
  * condition, then LockRows; a key's running runs are an Index Only Scan on
  * tasks_running_keys; the UPDATE finds the picked rows by primary key, because joining a
- * CTE made the planner seq-scan the table (docs/QUERY_PLANS.md). Concurrent claimers skip
+ * CTE made the planner seq-scan the table. Concurrent claimers skip
  * each other's locked rows instead of waiting.
  */
 export async function claimTasks(sql: Sql, request: ClaimRequest): Promise<ClaimResult> {
@@ -202,7 +202,7 @@ export async function claimTasks(sql: Sql, request: ClaimRequest): Promise<Claim
 }
 
 /**
- * Leases the candidates whose key has a concurrency limit, never past it (D103). Locks the
+ * Leases the candidates whose key has a concurrency limit, never past it. Locks the
  * keys' limits first, in key order, so claimers of one key take turns and no two lock each
  * other's keys in a cycle; then counts the keys' running runs again in a statement of its
  * own, whose snapshot begins after the locks are held and so sees every lease a claim that
@@ -306,7 +306,7 @@ export async function releaseExpiredLeases(
 }
 
 /**
- * The lease-expiry cap (D9): a task whose lease expires for the `maxExpiries`-th time in a
+ * The lease-expiry cap: a task whose lease expires for the `maxExpiries`-th time in a
  * row without a step recorded is not returned to the queue. Its run moves to failed, in the
  * same statement, so a step that kills every worker that runs it cannot loop forever.
  * Concurrency is as for releaseExpiredLeases. Returns the failed run ids.
@@ -378,7 +378,7 @@ export async function countTasksByQueue(sql: Queryable): Promise<Map<string, num
 }
 
 /**
- * Tasks queued or leased per tenant, for admission once the queue is full (D102). A full
+ * Tasks queued or leased per tenant, for admission once the queue is full. A full
  * scan like countTasksByQueue, run only while the queue is full.
  *
  * Plan: Seq Scan on tasks with a HashAggregate by tenant.
@@ -406,7 +406,7 @@ export interface DeletedTask {
 /**
  * Deletes a task only while `owner` still holds its lease for `attempt`, and returns its
  * run, queue and concurrency key; undefined means the lease was lost and nothing changed. This is the fencing
- * check: a worker whose lease expired is refused even before the reaper notices (D10), and
+ * check: a worker whose lease expired is refused even before the reaper notices, and
  * a worker replaced by a newer claim no longer matches the attempt.
  *
  * Concurrent writers are safe without an explicit lock: a DELETE that waits on a row
@@ -527,7 +527,7 @@ export async function deleteRunTask(
  * The rows are locked in id order first, as step-report batches lock theirs
  * (lockLeasedTasks): a heartbeat renewing a worker's leases in another order deadlocked
  * with those batches under load, each aborted only after Postgres's one-second deadlock
- * timeout (found by the soak, D99).
+ * timeout (found by the soak).
  *
  * Plan: Nested Loop over the unnested pairs with a primary-key lookup each, then a sort
  * and LockRows; the UPDATE finds the locked rows by primary key.

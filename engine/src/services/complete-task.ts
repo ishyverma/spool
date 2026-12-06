@@ -22,7 +22,7 @@ export interface CompleteTaskDeps {
   readonly tracer?: RunTracer;
   /**
    * Told the run's queue after the commit when the lease this ended had a concurrency key,
-   * so a stream waiting on that key's limit hears that a slot came free (D103).
+   * so a stream waiting on that key's limit hears that a slot came free.
    */
   readonly slotFreed?: (queue: string) => void;
 }

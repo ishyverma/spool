@@ -1,4 +1,4 @@
-import { NonRetryableError } from "@spool/sdk";
+import { NonRetryableError } from "spool-sdk";
 import { describe, expect, it } from "vitest";
 import { END, runGraph, type Graph } from "../src/graph.js";
 

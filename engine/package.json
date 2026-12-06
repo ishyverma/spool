@@ -1,15 +1,42 @@
 {
-  "name": "@spool/engine",
-  "version": "0.1.0",
-  "private": true,
+  "name": "spool-engine",
+  "version": "0.2.0",
+  "description": "Spool engine: durable execution for AI agents on plain Postgres",
+  "keywords": [
+    "durable-execution",
+    "workflow",
+    "ai-agents",
+    "postgres",
+    "queue",
+    "llm"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ishyverma/spool.git",
+    "directory": "engine"
+  },
+  "homepage": "https://github.com/ishyverma/spool#readme",
+  "bugs": "https://github.com/ishyverma/spool/issues",
   "type": "module",
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "spool-engine": "dist/main.js"
+  },
+  "files": [
+    "dist",
+    "drizzle",
+    "README.md"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "start": "node --enable-source-maps dist/main.js"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node ../scripts/vendor-proto.mjs",
+    "start": "node --enable-source-maps dist/main.js",
+    "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
@@ -19,7 +46,6 @@
     "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
     "@opentelemetry/resources": "3.1.2",
     "@opentelemetry/sdk-trace": "3.1.2",
-    "@spool/proto": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pino": "10.4.0",
     "postgres": "4.2.0",
@@ -27,6 +53,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@spool/proto": "workspace:*",
     "@testcontainers/postgresql": "12.2.2",
     "drizzle-kit": "0.31.11",
     "fast-check": "4.11.0",

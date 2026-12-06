@@ -39,7 +39,7 @@ export interface ReportStepDeps {
 export type ReportOutcome = ItemOutcome<{ readonly recorded: boolean }>;
 
 /**
- * Records a batch of finished steps in one transaction (group commit; D94). Every report is
+ * Records a batch of finished steps in one transaction (group commit). Every report is
  * judged on its own, exactly as a lone report would be: fenced on its lease, then classified
  * against its run's journal. One report's refusal (a lost lease, a renamed step, a gap)
  * never fails the others; a failure of the transaction itself fails them all, and the

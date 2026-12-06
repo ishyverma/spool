@@ -1,9 +1,14 @@
-# @spool/sdk
+# spool-sdk
 
-TypeScript SDK for Spool workers.
+TypeScript SDK for [Spool](https://github.com/ishyverma/spool), durable execution for AI agents on plain Postgres. Steps are recorded as they finish, so a run survives any worker or engine crash and resumes from its last recorded step.
+
+```sh
+npm install spool-sdk        # Node 24+
+npx spool-engine             # the engine, with DATABASE_URL and SPOOL_API_KEY set
+```
 
 ```ts
-import { Worker, workflow } from "@spool/sdk";
+import { Worker, workflow } from "spool-sdk";
 
 const research = workflow("research-agent", async (ctx, input: { topic: string }) => {
   const plan = await ctx.step("plan", () => llm.plan(input.topic));
@@ -120,7 +125,7 @@ An event that arrives after the run started but before it reaches the wait is no
 ## Retries
 
 ```ts
-import { NonRetryableError } from "@spool/sdk";
+import { NonRetryableError } from "spool-sdk";
 
 const answer = await ctx.step("call-model", () => llm.complete(prompt), { maxAttempts: 5 });
 

@@ -52,7 +52,7 @@ export async function deleteRateLimit(sql: Queryable, key: string): Promise<bool
  * they are due: 0 when the bucket had them. The bucket first refills for the time since
  * it was last used, then may go below zero; that deficit is a reservation, and the
  * returned wait is how long the refill takes to cover it, so callers that must wait are
- * given distinct times in the order they asked (D104). A key without a bucket is not
+ * given distinct times in the order they asked. A key without a bucket is not
  * limited. The row lock serialises takers of one key until the caller's transaction ends.
  *
  * Elapsed time never counts below zero: a transaction that began earlier but takes its

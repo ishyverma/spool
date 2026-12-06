@@ -2,6 +2,7 @@
 #
 # The Spool engine. Build from the repository root:
 #   docker build -f deploy/Dockerfile -t spool-engine .
+# The same engine is published to npm as spool-engine (npx spool-engine).
 # Run with DATABASE_URL and SPOOL_API_KEY (at least 32 characters); it applies migrations
 # on start and listens on 7070 for HTTP/1.1, HTTP/2, gRPC and gRPC-Web.
 
@@ -18,14 +19,15 @@ COPY chaos/package.json chaos/
 COPY bench/package.json bench/
 COPY examples/agent/package.json examples/agent/
 COPY examples/hello/package.json examples/hello/
-RUN pnpm install --frozen-lockfile --filter "@spool/engine..."
+RUN pnpm install --frozen-lockfile --filter "spool-engine..."
 
 COPY proto/gen proto/gen
+COPY scripts scripts
 COPY engine engine
-RUN pnpm --filter @spool/engine build
+RUN pnpm --filter spool-engine build
 # A fresh production-only install: re-installing over the full tree would keep dev tooling.
 RUN rm -rf node_modules engine/node_modules proto/node_modules \
- && pnpm install --frozen-lockfile --prod --filter "@spool/engine..."
+ && pnpm install --frozen-lockfile --prod --filter "spool-engine..."
 
 FROM node:24-slim
 ENV NODE_ENV=production \
@@ -34,9 +36,6 @@ WORKDIR /app
 # pnpm links packages from node_modules/.pnpm; COPY keeps the links.
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/package.json ./
-COPY --from=build /app/proto/package.json proto/
-COPY --from=build /app/proto/gen proto/gen
-COPY --from=build /app/proto/node_modules proto/node_modules
 COPY --from=build /app/engine/package.json engine/
 COPY --from=build /app/engine/dist engine/dist
 COPY --from=build /app/engine/drizzle engine/drizzle

@@ -123,7 +123,7 @@ export class WorkerSession {
   #wanted: number;
   /**
    * The tasks delivered on this stream lately, by task id, with their run and attempt: live
-   * tokens are accepted only for one of them (D114). Bounded by keeping the latest
+   * tokens are accepted only for one of them. Bounded by keeping the latest
    * deliveries; a worker runs at most MAX_OUTSTANDING_PULL tasks at once, so this keeps
    * every task it can still be running.
    */

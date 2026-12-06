@@ -85,7 +85,7 @@ export function registerRunService(router: ConnectRouter, deps: RunServiceDeps):
   router.service(RunService, {
     async triggerRun(request) {
       const command = parseTriggerRun(request);
-      // After parsing: a full queue sheds by tenant (D102).
+      // After parsing: a full queue sheds by tenant.
       deps.admission.check(command.tenantId);
       const result = await triggerRun(deps.sql, command);
       // After the commit: the run's task is visible to whoever is woken.

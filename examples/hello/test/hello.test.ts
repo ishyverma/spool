@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Worker } from "@spool/sdk";
+import { Worker } from "spool-sdk";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startWaker, type Waker } from "../../../engine/src/loops/waker.js";

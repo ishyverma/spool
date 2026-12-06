@@ -1,4 +1,4 @@
-import { NonRetryableError } from "@spool/sdk";
+import { NonRetryableError } from "spool-sdk";
 
 /** The node name that ends a graph run. */
 export const END = "__end__";

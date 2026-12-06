@@ -57,7 +57,7 @@ export async function insertEventWait(tx: Queryable, wait: NewEventWait): Promis
  *
  * Plan: Index Scan on waits_wake in wake order, stopping at the limit, then primary-key
  * deletes on waits, primary-key updates on runs and a hash join of the batches
- * (docs/QUERY_PLANS.md).
+ *.
  */
 export async function wakeDueWaits(sql: Queryable, limit: number): Promise<string[]> {
   if (!Number.isInteger(limit) || limit < 1) {

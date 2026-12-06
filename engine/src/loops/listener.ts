@@ -3,19 +3,19 @@ import postgres from "postgres";
 import { ANY_QUEUE } from "../services/notifier.js";
 import type { Wakeups } from "../services/wakeups.js";
 
-/** The channel claimable tasks are announced on: a queue name, or ANY_QUEUE (D98). */
+/** The channel claimable tasks are announced on: a queue name, or ANY_QUEUE. */
 export const TASKS_CHANNEL = "spool_tasks";
-/** The channel ctx.llm tokens of watched runs travel on between engines (D114). */
+/** The channel ctx.llm tokens of watched runs travel on between engines. */
 export const TOKENS_CHANNEL = "spool_tokens";
 
 export interface TaskListener {
   /**
    * Sends a notification to every engine, this one included: a queue name, or ANY_QUEUE.
    * Its own autocommitted statement, so it never holds the notify lock across a data
-   * commit's flush (D98).
+   * commit's flush.
    */
   publish(payload: string): Promise<void>;
-  /** Sends live tokens to every engine, this one included (D114). */
+  /** Sends live tokens to every engine, this one included. */
   publishTokens(payload: string): Promise<void>;
   /** Stops listening and closes the dedicated connection. */
   stop(): Promise<void>;

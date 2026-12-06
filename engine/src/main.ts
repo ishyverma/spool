@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { ConfigError, loadConfig } from "./config.js";
 import { startEngine } from "./engine.js";
 import { createLogger } from "./observability/logger.js";

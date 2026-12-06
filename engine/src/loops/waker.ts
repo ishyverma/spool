@@ -15,7 +15,7 @@ export interface WakerOptions {
   readonly intervalMs: number;
   readonly metrics: EngineMetrics;
   readonly logger: Logger;
-  /** Told when runs were queued again, so idle streams can claim them (D98). */
+  /** Told when runs were queued again, so idle streams can claim them. */
   readonly onClaimable?: () => void;
   /** Runs woken per statement; defaults to the claim batch cap. */
   readonly batchSize?: number;

@@ -17,7 +17,7 @@ export interface SendEventResult {
 }
 
 /**
- * Delivers an event (F9). In one transaction under the event name's lock (D84): keeps the
+ * Delivers an event (F9). In one transaction under the event name's lock: keeps the
  * event, so a run that starts waiting later still finds it, and ends every wait it matches
  * now, recording each wait's step with the payload and queueing its run.
  */

@@ -151,7 +151,7 @@ describe("load shedding", () => {
     expect(errorLogs).toEqual([]);
   });
 
-  it("admits another tenant while one tenant holds the full queue (D102)", async () => {
+  it("admits another tenant while one tenant holds the full queue", async () => {
     await fillQueue(MAX_DEPTH);
     const tenantId = `t-${randomUUID()}`;
 
