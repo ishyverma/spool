@@ -24,10 +24,43 @@ new Worker({ url: "http://127.0.0.1:7070", apiKey, workflows: [research] }).star
 
 Status: **0.2, early software.** The guarantees below are tested by fault injection in CI. Spool has no production history yet.
 
+**Published:** [`spool-sdk` on npm](https://www.npmjs.com/package/spool-sdk), [`spool-engine` on npm](https://www.npmjs.com/package/spool-engine) and [`spool-sdk` on PyPI](https://pypi.org/project/spool-sdk/).
+
+---
+
+## Why Spool
+
+- **Your agent never starts over.** A crash, deploy or `kill -9` costs you at most the step that was running. Everything before it comes back from the journal in milliseconds.
+- **No double charges and no double emails.** Every step gets an idempotency key that stays the same across retries, so payment and email APIs apply the effect once.
+- **Just Postgres.** No Redis, no Kafka, no Cassandra, no new cluster to learn. If you can run Postgres, you can run Spool, and you can query your runs with SQL.
+- **Built for AI agents.** `ctx.llm` records model, tokens, latency and cost for every call, and streams tokens live to the dashboard. Rate limits keep you inside provider quotas without blocking workers. Waiting a day for a human approval costs nothing.
+- **Plain code.** Write ordinary TypeScript or Python with `await ctx.step(...)`. There is no deterministic-replay rulebook, no DSL and no YAML.
+- **Proven, not promised.** Every push kills workers, engines and Postgres itself, and an independent ledger checks that no step was lost and no effect happened twice.
+- **Fast.** Nearly 10,000 steps a second from one engine on a laptop, with 5 ms from trigger to start.
+- **Small enough to read.** The engine is about 7,000 lines of TypeScript, and the worker protocol is one protobuf stream, so SDKs in other languages are easy to add.
+
+## How Spool compares
+
+Every tool here is a good choice for some team. This table shows where Spool sits; check each project's own docs for its current details.
+
+|                                         | **Spool**                                 | Temporal                                      | Inngest / Hatchet / DBOS                         | Celery / BullMQ                             |
+| --------------------------------------- | ----------------------------------------- | --------------------------------------------- | ------------------------------------------------ | ------------------------------------------- |
+| What you operate                        | Postgres and a stateless engine           | A Temporal cluster and its database           | Varies: a hosted service, a server, or a library | A broker (Redis or RabbitMQ) and workers    |
+| Programming model                       | Plain async code, steps memoised          | Deterministic workflow code, history replayed | Steps memoised                                   | Single tasks; you chain and checkpoint them |
+| Multi-step crash recovery               | Built in                                  | Built in                                      | Built in                                         | Up to you                                   |
+| Sleep for days, wait for humans         | Built in, holds no worker                 | Built in                                      | Built in                                         | Up to you                                   |
+| LLM calls: tokens, cost, live streaming | Built in (`ctx.llm`)                      | Up to you                                     | Varies                                           | Up to you                                   |
+| Correctness checked under chaos         | Every push, against an independent ledger | Mature, long production history               | Varies                                           | Not applicable                              |
+| Maturity                                | Early (0.2)                               | Very mature                                   | Mature to growing                                | Very mature                                 |
+
+**Pick Spool** if you already run Postgres, are building AI agents, and want durable execution you can understand end to end. **Pick something else** if you need a battle-tested platform today, many language SDKs, child workflows or a managed cloud: Spool doesn't offer those yet.
+
 ---
 
 ## Contents
 
+- [Why Spool](#why-spool)
+- [How Spool compares](#how-spool-compares)
 - [Install](#install)
 - [Quickstart in five minutes](#quickstart-in-five-minutes)
 - [Writing workflows](#writing-workflows)
@@ -44,6 +77,7 @@ Status: **0.2, early software.** The guarantees below are tested by fault inject
 - [Repository layout](#repository-layout)
 - [Developing Spool](#developing-spool)
 - [Limits and what's next](#limits-and-whats-next)
+- [Contributing](#contributing)
 
 ---
 
@@ -514,6 +548,8 @@ pnpm --filter spool-sdk publish --access public      # builds and publishes the 
 cd sdk-py && uv build && uv publish                  # the Python SDK (PyPI token in UV_PUBLISH_TOKEN)
 ```
 
+npm holds a release published with a token as "staged" until you approve it on npmjs.com, and only then does the version appear in the registry. Bump `version` in `engine/package.json`, `sdk-ts/package.json` and `sdk-py/pyproject.toml` together.
+
 The published npm packages include the generated protocol code ([`scripts/vendor-proto.mjs`](scripts/vendor-proto.mjs)), so they depend on nothing private to this repository.
 
 ---
@@ -527,7 +563,31 @@ The published npm packages include the generated protocol code ([`scripts/vendor
 - No data retention policy yet: history is kept until you delete it.
 - Next: batched claims, sharding by `hash(tenant_id)` so no transaction crosses shards, and moving large payloads to object storage.
 
-**Compared with Temporal, Inngest, Hatchet or DBOS:** Temporal replays a full event history and requires deterministic workflow code. Spool memoises steps, as Inngest and DBOS do, which is simpler to write and run, but step order must be stable. Spool lacks most of what those projects have: a mature UI, many SDKs, child workflows and production history. What it offers is a small, readable engine whose every guarantee is checked against an independent ledger under fault injection.
+## Contributing
+
+Spool is young, and contributions of every size are welcome: a typo fix, a failing test that shows a bug, a new SDK or a benchmark on real server hardware.
+
+**Good first contributions**
+
+- Try the quickstart and [open an issue](https://github.com/ishyverma/spool/issues) about anything that confused you.
+- Add an example: an agent with your favourite model provider, a webhook flow, a scheduled job.
+- Improve the dashboard: search, charts, a tenant view.
+- Measure Spool on real servers (`make bench`) and share the results.
+
+**Bigger projects**
+
+- An SDK for Go, Rust or Java. The worker protocol is one bidirectional stream: [`proto/spool/v1/workers.proto`](proto/spool/v1/workers.proto). The Python SDK (about 1,600 lines) is a good model.
+- Data retention, cron schedules, child workflows, TLS in the engine, per-tenant API keys.
+- Scale-out benchmarks across machines, and sharding by tenant.
+
+**How to send a change**
+
+1. Fork the repository and create a branch.
+2. `make install && make up`, then make your change with a test. Every behaviour change needs one.
+3. Run `make lint typecheck test`, plus `make py-check py-test` if you touched the Python SDK. CI also runs the chaos suite on your pull request.
+4. Open a pull request that says what changed and why.
+
+A change to how runs, steps, leases or events are stored or claimed should come with a chaos test that fails without it. That rule is what keeps Spool's guarantees honest.
 
 ## License
 
