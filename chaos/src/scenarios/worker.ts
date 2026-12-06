@@ -1,4 +1,4 @@
-import { Worker, workflow, type Logger, type WorkflowContext } from "@spool/sdk";
+import { Worker, workflow, type Logger, type WorkflowContext } from "spool-sdk";
 import type { WorkerEvent } from "../harness/events.js";
 import { recordEffect } from "../harness/ledger.js";
 import { LEDGERED_WORKFLOW, sleepsAfter, stepName, type LedgeredInput } from "./ledgered.js";

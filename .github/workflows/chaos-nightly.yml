@@ -1,6 +1,6 @@
 name: chaos-nightly
 
-# The PRD's full chaos suite (docs/TESTING.md, Long chaos run): 1,000 worker kills, 100
+# The PRD's full chaos suite: 1,000 worker kills, 100
 # engine kills, a faulty network, duplicate trigger bursts, the zombie, and 20 Postgres
 # restarts, each checked against the ledger. Pull requests run the short version in ci.yml.
 on:

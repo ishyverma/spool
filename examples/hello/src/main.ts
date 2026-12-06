@@ -1,4 +1,4 @@
-import { consoleLogger, Worker } from "@spool/sdk";
+import { consoleLogger, Worker } from "spool-sdk";
 import { hello } from "./hello.js";
 
 const apiKey = process.env.SPOOL_API_KEY;

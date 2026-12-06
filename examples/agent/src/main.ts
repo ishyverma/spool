@@ -1,4 +1,4 @@
-import { consoleLogger, parseDuration, Worker } from "@spool/sdk";
+import { consoleLogger, parseDuration, Worker } from "spool-sdk";
 import { researchAgent } from "./agent.js";
 import { ClaudeModel, ScriptedModel, type Model } from "./model.js";
 import { FilePublisher } from "./tools.js";

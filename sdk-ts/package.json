@@ -1,28 +1,60 @@
 {
-  "name": "@spool/sdk",
-  "version": "0.1.0",
-  "private": true,
+  "name": "spool-sdk",
+  "version": "0.2.0",
+  "description": "TypeScript SDK for Spool: durable execution for AI agents on plain Postgres",
+  "keywords": [
+    "durable-execution",
+    "workflow",
+    "ai-agents",
+    "postgres",
+    "queue",
+    "llm"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ishyverma/spool.git",
+    "directory": "sdk-ts"
+  },
+  "homepage": "https://github.com/ishyverma/spool#readme",
+  "bugs": "https://github.com/ishyverma/spool/issues",
   "type": "module",
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
   "exports": {
     ".": {
       "types": "./src/index.ts",
       "default": "./dist/index.js"
     }
   },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node ../scripts/vendor-proto.mjs",
+    "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
     "@connectrpc/connect": "2.3.0",
-    "@connectrpc/connect-node": "2.3.0",
-    "@spool/proto": "workspace:*"
+    "@connectrpc/connect-node": "2.3.0"
   },
   "devDependencies": {
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/sdk-trace": "3.1.2",
+    "@spool/proto": "workspace:*",
     "fast-check": "4.11.0",
     "pino": "10.4.0"
   }

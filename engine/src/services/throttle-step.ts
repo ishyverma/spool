@@ -40,7 +40,7 @@ export interface ThrottleOutcome {
 }
 
 /**
- * Takes a token from a key's rate limit before a step (F11, D104), in one transaction
+ * Takes a token from a key's rate limit before a step (F11), in one transaction
  * (invariant 3): fences the lease, records step `seq` as the token taken, and either renews
  * the lease when the token is due now, or parks the run like a sleep until it is due, so a
  * run waiting for a rate limit holds no worker, lease or connection. Because the token and

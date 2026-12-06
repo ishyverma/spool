@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Worker, type Logger } from "@spool/sdk";
+import { Worker, type Logger } from "spool-sdk";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startReaper, type Reaper } from "../../../engine/src/loops/reaper.js";

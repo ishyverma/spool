@@ -67,7 +67,7 @@ export interface ServerOptions {
   readonly eventPollIntervalMs?: number;
   /** Run event streams (SSE) at once; more are refused with 503. Default 1000. */
   readonly maxEventStreams?: number;
-  /** Live ctx.llm tokens (D114); none turns them off. */
+  /** Live ctx.llm tokens; none turns them off. */
   readonly live?: {
     readonly hub: TokenHub;
     readonly watches: RunWatches;
@@ -79,7 +79,7 @@ export interface ServerOptions {
   readonly groupCommit: { readonly maxBatch: number; readonly maxFlushes: number };
   /** Where idle worker streams wait for work; fed by the engine's LISTEN connection. */
   readonly wakeups: Wakeups;
-  /** Announces claimable tasks to this engine's streams and to other engines (D98). */
+  /** Announces claimable tasks to this engine's streams and to other engines. */
   readonly notifier: TaskNotifier;
 }
 
@@ -215,7 +215,7 @@ type Handler = ReturnType<typeof connectNodeAdapter>;
 
 /**
  * Serves `GET /metrics` in the Prometheus text format next to the API, on the same port
- * and without the API key, as Prometheus scrapers expect (D107). The metrics carry no
+ * and without the API key, as Prometheus scrapers expect. The metrics carry no
  * tenant ids or payloads: their labels are queues, workflows, step names, models and
  * reasons. Every other request goes to the API.
  */

@@ -23,7 +23,7 @@ export interface WorkerClaim {
   readonly sawEveryTenant: boolean;
 }
 
-/** Where each queue's round-robin stands on this engine (D101). */
+/** Where each queue's round-robin stands on this engine. */
 export class TenantTurns {
   readonly #after = new Map<string, string>();
 

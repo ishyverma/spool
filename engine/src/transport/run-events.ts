@@ -52,7 +52,7 @@ export interface RunEventsOptions {
   readonly maxStreams: number;
   /** Aborted at shutdown: every stream ends, so the server can drain. */
   readonly stopping: AbortSignal;
-  /** Live ctx.llm tokens (D114): where they arrive, and the watches that ask for them. */
+  /** Live ctx.llm tokens: where they arrive, and the watches that ask for them. */
   readonly live?: { readonly hub: TokenHub; readonly watches: RunWatches };
 }
 
@@ -60,7 +60,7 @@ export interface RunEventsOptions {
  * Serves `GET /v1/runs/{runId}/events` as Server-Sent Events (F15): a `snapshot` event with
  * the run as GetRun returns it (the same JSON), again each time it changes, then `end`
  * once it has finished, and the stream closes. Between snapshots, `token` events carry the
- * text a ctx.llm step is producing, `{"seq":…,"text":…}`, as its worker streams it (D114). Needs the API key in `authorization`, like
+ * text a ctx.llm step is producing, `{"seq":…,"text":…}`, as its worker streams it. Needs the API key in `authorization`, like
  * the API. Returns false for any other path, which the caller serves instead.
  */
 export function runEventsRoute(options: RunEventsOptions) {

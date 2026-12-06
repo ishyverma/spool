@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { NonRetryableError } from "@spool/sdk";
+import { NonRetryableError } from "spool-sdk";
 import { describe, expect, it } from "vitest";
 import { CLAUDE_MODEL, ClaudeModel, ScriptedModel } from "../src/model.js";
 import { runTool, SEARCH_TOOL, searchNotes, TOOLS } from "../src/tools.js";

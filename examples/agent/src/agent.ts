@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { workflow, type Duration, type Workflow, type WorkflowContext } from "@spool/sdk";
+import { workflow, type Duration, type Workflow, type WorkflowContext } from "spool-sdk";
 import { END, runGraph, type Graph } from "./graph.js";
 import type { Model } from "./model.js";
 import { runTool, TOOLS, type Publisher } from "./tools.js";

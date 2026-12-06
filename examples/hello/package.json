@@ -10,7 +10,7 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@spool/sdk": "workspace:*"
+    "spool-sdk": "workspace:*"
   },
   "devDependencies": {
     "pino": "10.4.0"

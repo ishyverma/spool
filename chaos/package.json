@@ -17,7 +17,7 @@
     "scenario": "node dist/scenarios/main.js"
   },
   "dependencies": {
-    "@spool/sdk": "workspace:*",
+    "spool-sdk": "workspace:*",
     "postgres": "4.2.0"
   },
   "devDependencies": {

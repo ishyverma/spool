@@ -37,7 +37,7 @@ export const runs = pgTable(
     concurrencyKey: text("concurrency_key"),
     /** The queue the run was triggered on; null for runs from before it was kept. */
     queue: text("queue"),
-    /** For a replay (F14, D16): the run it copied its first steps from, and from which seq. */
+    /** For a replay (F14): the run it copied its first steps from, and from which seq. */
     replayOf: uuid("replay_of"),
     replayFrom: integer("replay_from"),
     createdAt: instant("created_at").notNull().defaultNow(),
@@ -51,7 +51,7 @@ export const runs = pgTable(
     ),
     // Run listings, newest first (ids are UUIDv7). Neither index covers status, whose
     // changes stay HOT updates: tenant_id never changes, and error is set only when a run
-    // fails, so the partial index is the dead-letter view without indexing status (D110).
+    // fails, so the partial index is the dead-letter view without indexing status.
     index("runs_tenant").on(t.tenantId, t.id.desc().nullsFirst()),
     index("runs_failed")
       .on(t.id.desc().nullsFirst())
@@ -94,7 +94,7 @@ export const steps = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.runId, t.seq] }),
-    // 'rate': a token taken from a rate limit's bucket before a step (F11, D104).
+    // 'rate': a token taken from a rate limit's bucket before a step (F11).
     check("steps_kind_check", sql`${t.kind} IN ('run','sleep','wait_event','llm','rate')`),
     check("steps_status_check", sql`${t.status} IN ('succeeded','failed')`),
     check(
@@ -141,7 +141,7 @@ export const tasks = pgTable(
     leaseExpiresAt: instant("lease_expires_at"),
   },
   (t) => [
-    // The claim takes turns across tenants (D101): it steps from tenant to tenant on this
+    // The claim takes turns across tenants: it steps from tenant to tenant on this
     // index, then reads each tenant's runnable tasks in priority and age order.
     index("tasks_fair")
       .on(t.queue, t.tenantId, t.priority.desc().nullsFirst(), t.runAfter)
@@ -149,7 +149,7 @@ export const tasks = pgTable(
     index("tasks_leases")
       .on(t.leaseExpiresAt)
       .where(sql`${t.leaseOwner} IS NOT NULL`),
-    // Counts a key's running runs, which are its leased tasks (D103).
+    // Counts a key's running runs, which are its leased tasks.
     index("tasks_running_keys")
       .on(t.concurrencyKey)
       .where(sql`${t.leaseOwner} IS NOT NULL AND ${t.concurrencyKey} IS NOT NULL`),
@@ -219,7 +219,7 @@ export const eventDeliveries = pgTable(
 /**
  * Concurrency limits (F10): at most `max_running` runs with this key run at once. What is
  * running is not stored: it is the key's leased tasks, counted when a claim needs it, so
- * there is no counter to drift (D103).
+ * there is no counter to drift.
  */
 export const concurrencySlots = pgTable(
   "concurrency_slots",
@@ -233,7 +233,7 @@ export const concurrencySlots = pgTable(
 /**
  * Rate limits (F11): a token bucket per key, refilled lazily on the database clock. Tokens
  * may go below zero: a step that takes one then is a reservation, and waits until the
- * bucket has refilled past it (D104).
+ * bucket has refilled past it.
  */
 export const rateBuckets = pgTable(
   "rate_buckets",
@@ -251,7 +251,7 @@ export const rateBuckets = pgTable(
 );
 
 /**
- * Runs someone is following live, by the engine serving them (D114): engines forward a
+ * Runs someone is following live, by the engine serving them: engines forward a
  * ctx.llm call's tokens only for runs in here. Each row expires unless its engine renews
  * it, so an engine that died leaves nothing behind for long.
  */

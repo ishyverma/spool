@@ -5,7 +5,7 @@ import type { Wakeups } from "./wakeups.js";
 export const ANY_QUEUE = "";
 
 /**
- * Tells idle worker streams that tasks became claimable (D98). The engine that made them
+ * Tells idle worker streams that tasks became claimable. The engine that made them
  * claimable wakes one of its own streams at once, in process, and tells the other engines
  * with a NOTIFY of its own, after the data has committed, never inside the transaction
  * that wrote it: Postgres serialises every notifying commit on one database-wide lock held

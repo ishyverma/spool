@@ -20,10 +20,10 @@ down:
 	$(COMPOSE) down
 
 migrate:
-	pnpm --filter @spool/engine db:migrate
+	pnpm --filter spool-engine db:migrate
 
 generate:
-	pnpm --filter @spool/engine db:generate
+	pnpm --filter spool-engine db:generate
 
 proto:
 	pnpm --filter @spool/proto generate
@@ -44,11 +44,11 @@ py-test:
 	cd sdk-py && uv run pytest
 
 build:
-	pnpm --filter @spool/engine build
+	pnpm --filter spool-engine build
 
 # Runs the engine against `make up`'s database with a development-only key.
 dev: build
-	SPOOL_API_KEY=$${SPOOL_API_KEY:-dev-only-key-not-for-production-use} pnpm --filter @spool/engine start
+	SPOOL_API_KEY=$${SPOOL_API_KEY:-dev-only-key-not-for-production-use} pnpm --filter spool-engine start
 
 lint:
 	pnpm lint
@@ -68,7 +68,7 @@ test-core:
 chaos-ci:
 	pnpm exec vitest run chaos/test
 
-# The fault-injection tests alone (docs/TESTING.md): database connections killed mid-flight,
+# The fault-injection tests alone: database connections killed mid-flight,
 # workers killed with kill -9 and paused past their lease, each checked against a ledger.
 chaos:
 	pnpm exec vitest run stress

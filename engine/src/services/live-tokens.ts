@@ -1,7 +1,7 @@
 import type { Logger } from "pino";
 import { z } from "zod";
 
-/** Text a ctx.llm step produced, on its way to the run's live viewers (D114). */
+/** Text a ctx.llm step produced, on its way to the run's live viewers. */
 export interface LiveTokens {
   readonly runId: string;
   readonly seq: number;

@@ -126,7 +126,7 @@ export function createMetrics(): EngineMetrics {
 /**
  * Adds Node's process metrics (CPU, memory, event loop delay, GC) to the registry, prefixed
  * `spool_`. Only the engine process does this: the event loop delay is the engine's
- * single-thread limit (docs/BENCHMARKS.md), and tests that create many registries skip it.
+ * single-thread limit, and tests that create many registries skip it.
  */
 export function collectProcessMetrics(metrics: EngineMetrics): void {
   collectDefaultMetrics({ register: metrics.registry, prefix: "spool_" });

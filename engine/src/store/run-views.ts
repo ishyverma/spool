@@ -43,7 +43,7 @@ export interface RunPage {
  * asks. Plans: with a tenant, an Index Scan on runs_tenant (tenant_id, id DESC); for
  * failed runs, on the partial runs_failed (error IS NOT NULL), which holds only failed
  * runs; otherwise a backward Index Scan on runs_pkey, the other filters checked per row
- * and stopping at the page size (docs/QUERY_PLANS.md).
+ * and stopping at the page size.
  */
 export async function listRuns(sql: Queryable, filter: RunFilter): Promise<RunPage> {
   if (!Number.isInteger(filter.limit) || filter.limit < 1 || filter.limit > MAX_RUNS_PAGE) {

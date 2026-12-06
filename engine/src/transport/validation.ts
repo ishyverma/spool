@@ -4,7 +4,7 @@ import { z } from "zod";
 import { InvalidArgumentError } from "../domain/errors.js";
 import { isStorableText, jsonProblem, type JsonValue } from "../domain/json.js";
 
-/** Cap on run inputs and outputs as JSON (D17, D26). */
+/** Cap on run inputs and outputs as JSON. */
 export const MAX_PAYLOAD_BYTES = 256 * 1024;
 
 export const text = (maxLength: number) =>
@@ -17,7 +17,7 @@ export const text = (maxLength: number) =>
 /** Tenants, workflows, queues and worker ids. */
 export const name = text(128);
 
-/** A payload Postgres can store as jsonb (D32). */
+/** A payload Postgres can store as jsonb. */
 export const payload = z.custom<JsonValue>().superRefine((value, context) => {
   const problem = jsonProblem(value, MAX_PAYLOAD_BYTES);
   if (problem !== undefined) context.addIssue({ code: "custom", message: problem });

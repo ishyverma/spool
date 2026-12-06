@@ -1,4 +1,4 @@
-import { Worker, workflow, type Logger } from "@spool/sdk";
+import { Worker, workflow, type Logger } from "spool-sdk";
 import { BENCH_WORKFLOW } from "./workload.js";
 
 /**

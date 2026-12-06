@@ -196,12 +196,12 @@ importers:
       '@spool/chaos':
         specifier: workspace:*
         version: link:../chaos
-      '@spool/sdk':
-        specifier: workspace:*
-        version: link:../sdk-ts
       postgres:
         specifier: 4.2.0
         version: 4.2.0
+      spool-sdk:
+        specifier: workspace:*
+        version: link:../sdk-ts
     devDependencies:
       fast-check:
         specifier: 4.11.0
@@ -209,12 +209,12 @@ importers:
 
   chaos:
     dependencies:
-      '@spool/sdk':
-        specifier: workspace:*
-        version: link:../sdk-ts
       postgres:
         specifier: 4.2.0
         version: 4.2.0
+      spool-sdk:
+        specifier: workspace:*
+        version: link:../sdk-ts
     devDependencies:
       '@testcontainers/postgresql':
         specifier: 12.2.2
@@ -268,9 +268,6 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 3.1.2
         version: 3.1.2(@opentelemetry/api@1.10.0)
-      '@spool/proto':
-        specifier: workspace:*
-        version: link:../proto
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@4.2.0)
@@ -287,6 +284,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@spool/proto':
+        specifier: workspace:*
+        version: link:../proto
       '@testcontainers/postgresql':
         specifier: 12.2.2
         version: 12.2.2(bare-buffer@3.7.4)
@@ -305,7 +305,7 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 1.16.0
         version: 1.16.0(zod@4.6.7)
-      '@spool/sdk':
+      spool-sdk:
         specifier: workspace:*
         version: link:../../sdk-ts
     devDependencies:
@@ -315,7 +315,7 @@ importers:
 
   examples/hello:
     dependencies:
-      '@spool/sdk':
+      spool-sdk:
         specifier: workspace:*
         version: link:../../sdk-ts
     devDependencies:
@@ -347,9 +347,6 @@ importers:
       '@connectrpc/connect-node':
         specifier: 2.3.0
         version: 2.3.0(@bufbuild/protobuf@2.17.0)(@connectrpc/connect@2.3.0(@bufbuild/protobuf@2.17.0))
-      '@spool/proto':
-        specifier: workspace:*
-        version: link:../proto
     devDependencies:
       '@opentelemetry/api':
         specifier: 1.10.0
@@ -357,6 +354,9 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 3.1.2
         version: 3.1.2(@opentelemetry/api@1.10.0)
+      '@spool/proto':
+        specifier: workspace:*
+        version: link:../proto
       fast-check:
         specifier: 4.11.0
         version: 4.11.0

@@ -11,7 +11,7 @@ import { percentiles, type Percentiles } from "./stats.js";
 
 /**
  * How events are named across the senders: all of them one name (a hot name, serialised by
- * its lock, D84) or each sender its own (the same work, free to run side by side).
+ * its lock) or each sender its own (the same work, free to run side by side).
  */
 export type EventNaming = "one-name" | "name-per-sender";
 
@@ -40,7 +40,7 @@ export interface EventsResult {
 /**
  * Measures SendEvent with no runs waiting: closed-loop senders for `durationMs`, each
  * sending its next event when the last is answered. Sending and waiting for one name in
- * one tenant take that name's lock (D84), so with one name the sends run one at a time
+ * one tenant take that name's lock, so with one name the sends run one at a time
  * and the rate is bounded by one transaction's length; with a name per sender they run
  * side by side. The pair of results is that lock's cost.
  */

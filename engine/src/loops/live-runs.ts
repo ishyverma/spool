@@ -13,7 +13,7 @@ export interface LiveRunsLoop {
 }
 
 /**
- * Keeps live token forwarding current (D114): each second, which runs any engine follows,
+ * Keeps live token forwarding current: each second, which runs any engine follows,
  * so this engine's relay forwards their tokens and drops the rest; and every ten seconds,
  * renews this engine's own watches and removes long-expired ones.
  */
